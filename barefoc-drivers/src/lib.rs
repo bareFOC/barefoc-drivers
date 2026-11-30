@@ -86,7 +86,7 @@ mod tests {
     fn test_voltage_reexport() {
         use crate::voltage::{GenericVoltageSense, VoltageSense, VoltageSensor};
         struct DummyClock;
-        impl barefoc::common::time::Clock for DummyClock {
+        impl barefoc_core::common::time::Clock for DummyClock {
             fn now_us(&self) -> u32 {
                 0
             }
@@ -103,13 +103,13 @@ mod tests {
         let p = PreciseAngle::default();
         assert_eq!(p.get_rotations(), 0);
         let planner = TrapezoidalPlanner::new(10.0, 5.0, None, None);
-        assert_eq!(planner.get_target(), barefoc::math::NOT_SET);
+        assert_eq!(planner.get_target(), barefoc_core::math::NOT_SET);
     }
 
     #[test]
     fn test_dc_reexport() {
         use crate::dc::{CurrentMirrorSense, DCDriver, DCDriverParams, DCMotor, DummyCurrentSense, DummySensor};
-        use barefoc::traits::AdcPin;
+        use barefoc_core::traits::AdcPin;
 
         struct DummyPin;
         impl AdcPin for DummyPin {
@@ -119,7 +119,7 @@ mod tests {
         }
 
         struct DummyClock;
-        impl barefoc::common::time::Clock for DummyClock {
+        impl barefoc_core::common::time::Clock for DummyClock {
             fn now_us(&self) -> u32 {
                 0
             }

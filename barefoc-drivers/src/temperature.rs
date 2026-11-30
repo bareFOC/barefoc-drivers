@@ -23,8 +23,8 @@
 //! An open circuit pulls the node to `VREF` ($n \ge n_{max}$) and reports
 //! `f32::NAN`; a short to ground ($n = 0$) reports negative saturation.
 
-use barefoc::traits::adc::AdcPin;
-use barefoc::traits::temperature::TemperatureSensor;
+use barefoc_core::traits::adc::AdcPin;
+use barefoc_core::traits::temperature::TemperatureSensor;
 
 /// Nominal thermistor temperature $T_{25}$ in Kelvin (25 °C).
 const T25_KELVIN: f32 = 298.15;

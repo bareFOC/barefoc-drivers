@@ -8,9 +8,9 @@
 //! sensor communicating over I²C. It features Automatic Gain Control (AGC) and
 //! magnetic field status indicators (`MD`, `ML`, `MH`).
 
-use barefoc::common::time::Clock;
-use barefoc::math::_2PI;
-use barefoc::traits::sensor::{Sensor, SensorBase};
+use barefoc_core::common::time::Clock;
+use barefoc_core::math::_2PI;
+use barefoc_core::traits::sensor::{Sensor, SensorBase};
 use core::cell::RefCell;
 use embedded_hal::i2c::I2c;
 
@@ -257,7 +257,7 @@ mod tests {
         let raw = sensor.read_raw_angle().unwrap();
         assert_eq!(raw, 2048);
         let rad = sensor.read_angle_radians().unwrap();
-        assert!((rad - barefoc::math::_PI).abs() < 1e-4);
+        assert!((rad - barefoc_core::math::_PI).abs() < 1e-4);
         drop(sensor);
         i2c.done();
     }

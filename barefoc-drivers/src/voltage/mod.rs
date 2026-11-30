@@ -10,9 +10,9 @@ pub mod generic;
 
 pub use generic::{FnAdcPin, GenericVoltageSense};
 
-use barefoc::common::filter::LowPassFilter;
-use barefoc::common::time::Clock;
-use barefoc::math::NOT_SET;
+use barefoc_core::common::filter::LowPassFilter;
+use barefoc_core::common::time::Clock;
+use barefoc_core::math::NOT_SET;
 
 /// Trait implemented by voltage sensing drivers.
 pub trait VoltageSensor {

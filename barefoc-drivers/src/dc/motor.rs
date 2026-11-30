@@ -11,11 +11,11 @@
 
 use core::ops::{Deref, DerefMut};
 
-use barefoc::common::time::Clock;
-use barefoc::motor::base::MotorConfig;
-use barefoc::motor::enums::{FOCMotorStatus, MotionControlType, TorqueControlType};
-use barefoc::traits::current_sense::CurrentSense;
-use barefoc::traits::sensor::Sensor;
+use barefoc_core::common::time::Clock;
+use barefoc_core::motor::base::MotorConfig;
+use barefoc_core::motor::enums::{FOCMotorStatus, MotionControlType, TorqueControlType};
+use barefoc_core::traits::current_sense::CurrentSense;
+use barefoc_core::traits::sensor::Sensor;
 
 use crate::dc::traits::DCDriver;
 
@@ -291,7 +291,7 @@ where
     /// Mirrors upstream `DCMotor::move(float target)`
     /// ([`DCMotor.cpp`](source/Arduino-FOC-drivers/src/motors/dc/DCMotor.cpp) lines 82–122).
     pub fn move_motor(&mut self, target: f32) {
-        let target = if barefoc::math::isset(target) {
+        let target = if barefoc_core::math::isset(target) {
             self.cfg.target = target;
             target
         } else {
@@ -439,7 +439,7 @@ where
 
 /// Dummy sensor for open-loop or sensorless DC motor configurations.
 pub struct DummySensor<C: Clock> {
-    base: barefoc::traits::sensor::SensorBase,
+    base: barefoc_core::traits::sensor::SensorBase,
     _clock: core::marker::PhantomData<C>,
 }
 
@@ -453,18 +453,18 @@ impl<C: Clock> DummySensor<C> {
     /// Create a new dummy sensor.
     pub const fn new() -> Self {
         Self {
-            base: barefoc::traits::sensor::SensorBase::new(),
+            base: barefoc_core::traits::sensor::SensorBase::new(),
             _clock: core::marker::PhantomData,
         }
     }
 }
 
 impl<C: Clock> Sensor<C> for DummySensor<C> {
-    fn base(&self) -> &barefoc::traits::sensor::SensorBase {
+    fn base(&self) -> &barefoc_core::traits::sensor::SensorBase {
         &self.base
     }
 
-    fn base_mut(&mut self) -> &mut barefoc::traits::sensor::SensorBase {
+    fn base_mut(&mut self) -> &mut barefoc_core::traits::sensor::SensorBase {
         &mut self.base
     }
 
@@ -476,14 +476,14 @@ impl<C: Clock> Sensor<C> for DummySensor<C> {
 /// Dummy current sense for voltage-mode or sensorless DC motor configurations.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DummyCurrentSense {
-    base: barefoc::traits::current_sense::CurrentSenseBase,
+    base: barefoc_core::traits::current_sense::CurrentSenseBase,
 }
 
 impl DummyCurrentSense {
     /// Create a new dummy current sense.
     pub const fn new() -> Self {
         Self {
-            base: barefoc::traits::current_sense::CurrentSenseBase::new(),
+            base: barefoc_core::traits::current_sense::CurrentSenseBase::new(),
         }
     }
 }
@@ -491,11 +491,11 @@ impl DummyCurrentSense {
 impl CurrentSense for DummyCurrentSense {
     type Error = core::convert::Infallible;
 
-    fn base(&self) -> &barefoc::traits::current_sense::CurrentSenseBase {
+    fn base(&self) -> &barefoc_core::traits::current_sense::CurrentSenseBase {
         &self.base
     }
 
-    fn base_mut(&mut self) -> &mut barefoc::traits::current_sense::CurrentSenseBase {
+    fn base_mut(&mut self) -> &mut barefoc_core::traits::current_sense::CurrentSenseBase {
         &mut self.base
     }
 
@@ -504,8 +504,8 @@ impl CurrentSense for DummyCurrentSense {
         Ok(())
     }
 
-    fn get_phase_currents(&mut self) -> barefoc::math::PhaseCurrent {
-        barefoc::math::PhaseCurrent {
+    fn get_phase_currents(&mut self) -> barefoc_core::math::PhaseCurrent {
+        barefoc_core::math::PhaseCurrent {
             a: 0.0,
             b: 0.0,
             c: 0.0,
@@ -518,7 +518,7 @@ impl CurrentSense for DummyCurrentSense {
 // ---------------------------------------------------------------------------
 
 #[cfg(feature = "kinematics")]
-impl<'clk, S, D, CS, C> barefoc::kinematics::MotorControl<C> for DCMotor<'clk, S, D, CS, C>
+impl<'clk, S, D, CS, C> barefoc_core::kinematics::MotorControl<C> for DCMotor<'clk, S, D, CS, C>
 where
     S: Sensor<C>,
     D: DCDriver,
@@ -633,7 +633,7 @@ mod tests {
 
     /// Mock Sensor with configurable angle and velocity.
     struct MockSensor {
-        base: barefoc::traits::sensor::SensorBase,
+        base: barefoc_core::traits::sensor::SensorBase,
         angle: f32,
         velocity: f32,
     }
@@ -641,7 +641,7 @@ mod tests {
     impl MockSensor {
         fn new(angle: f32, velocity: f32) -> Self {
             Self {
-                base: barefoc::traits::sensor::SensorBase::new(),
+                base: barefoc_core::traits::sensor::SensorBase::new(),
                 angle,
                 velocity,
             }
@@ -649,11 +649,11 @@ mod tests {
     }
 
     impl Sensor<TestClock> for MockSensor {
-        fn base(&self) -> &barefoc::traits::sensor::SensorBase {
+        fn base(&self) -> &barefoc_core::traits::sensor::SensorBase {
             &self.base
         }
 
-        fn base_mut(&mut self) -> &mut barefoc::traits::sensor::SensorBase {
+        fn base_mut(&mut self) -> &mut barefoc_core::traits::sensor::SensorBase {
             &mut self.base
         }
 
@@ -672,13 +672,13 @@ mod tests {
 
     /// Mock CurrentSense with configurable phase currents.
     struct MockCurrentSense {
-        base: barefoc::traits::current_sense::CurrentSenseBase,
+        base: barefoc_core::traits::current_sense::CurrentSenseBase,
         current_a: f32,
     }
 
     impl MockCurrentSense {
         fn new(current_a: f32) -> Self {
-            let mut base = barefoc::traits::current_sense::CurrentSenseBase::new();
+            let mut base = barefoc_core::traits::current_sense::CurrentSenseBase::new();
             base.initialized = true;
             Self { base, current_a }
         }
@@ -687,11 +687,11 @@ mod tests {
     impl CurrentSense for MockCurrentSense {
         type Error = core::convert::Infallible;
 
-        fn base(&self) -> &barefoc::traits::current_sense::CurrentSenseBase {
+        fn base(&self) -> &barefoc_core::traits::current_sense::CurrentSenseBase {
             &self.base
         }
 
-        fn base_mut(&mut self) -> &mut barefoc::traits::current_sense::CurrentSenseBase {
+        fn base_mut(&mut self) -> &mut barefoc_core::traits::current_sense::CurrentSenseBase {
             &mut self.base
         }
 
@@ -700,8 +700,8 @@ mod tests {
             Ok(())
         }
 
-        fn get_phase_currents(&mut self) -> barefoc::math::PhaseCurrent {
-            barefoc::math::PhaseCurrent {
+        fn get_phase_currents(&mut self) -> barefoc_core::math::PhaseCurrent {
+            barefoc_core::math::PhaseCurrent {
                 a: self.current_a,
                 b: 0.0,
                 c: 0.0,
@@ -893,7 +893,7 @@ mod tests {
     #[cfg(feature = "kinematics")]
     #[test]
     fn test_motor_control_trait_implementation() {
-        use barefoc::kinematics::MotorControl;
+        use barefoc_core::kinematics::MotorControl;
 
         let clock = TestClock::new();
         let mut motor: TestMotorDummy<'_> = DCMotor::new(&clock);

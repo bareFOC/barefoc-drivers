@@ -1,10 +1,10 @@
-//! # barefoc::sensor_1d — 1-DOF Joint Sensor Adapter for BareFOC
+//! # barefoc_core::sensor_1d — 1-DOF Joint Sensor Adapter for BareFOC
 //!
-//! Wraps [`Tmag5273`] to implement [`barefoc::traits::sensor::Sensor`] using the internal
+//! Wraps [`Tmag5273`] to implement [`barefoc_core::traits::sensor::Sensor`] using the internal
 //! hardware CORDIC angle calculation for 1-DOF actuators.
 
-use barefoc::common::time::Clock;
-use barefoc::traits::sensor::{
+use barefoc_core::common::time::Clock;
+use barefoc_core::traits::sensor::{
     Sensor, SensorBase, SensorConfig, SensorConfigError, SensorRuntimeConfig, SensorStatus,
 };
 use core::cell::{Cell, RefCell};
@@ -58,7 +58,7 @@ impl<I2C: I2c, C: Clock> Sensor<C> for Tmag5273Sensor<I2C> {
             match driver.read_angle() {
                 Ok(angle) => {
                     let rad = angle.radians();
-                    if rad.is_finite() && rad >= 0.0 && rad < barefoc::math::_2PI {
+                    if rad.is_finite() && rad >= 0.0 && rad < barefoc_core::math::_2PI {
                         self.consecutive_errors.set(0);
                         self.last_status.set(SensorStatus::Ok);
                         self.last_angle.set(rad);
@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn tmag5273_sensor_validates_angle_and_preserves_last_good() {
         use crate::types::AngleEnable;
-        use barefoc::motor::base::NullClock;
+        use barefoc_core::motor::base::NullClock;
 
         let addr = 0x35;
         // 1st read: 90.0 deg -> raw = 90 * 16 = 1440 = 0x05A0

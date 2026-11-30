@@ -2,7 +2,7 @@
 //!
 //! Ports communication modules from upstream Arduino-FOC-drivers:
 //! - [`registers`]: Universal register map, typed values, and binary serialization.
-//! - [`bridge`]: Translation between register values and [`barefoc::motor::base::MotorConfig`].
+//! - [`bridge`]: Translation between register values and [`barefoc_core::motor::base::MotorConfig`].
 
 pub mod bridge;
 pub mod registers;

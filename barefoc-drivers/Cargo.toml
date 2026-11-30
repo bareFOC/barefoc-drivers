@@ -8,7 +8,7 @@ rust-version.workspace = true
 description = "Pure-Rust, no_std port of the Arduino SimpleFOC-drivers library (extended encoders, gate drivers, comms, voltage sense, utilities) for embedded-hal v1.0 targets."
 
 [dependencies]
-barefoc = { path = "../../barefoc-core", default-features = false }
+barefoc-core = { path = "../../barefoc-core", default-features = false }
 libm = { workspace = true }
 embedded-hal = { workspace = true }
 embedded-io = { workspace = true }
@@ -25,13 +25,13 @@ embedded-hal-mock = "0.10"
 
 [features]
 default = ["std", "encoders", "temperature"]
-defmt = ["dep:defmt", "barefoc/defmt", "mt6xxx-rs?/defmt"]
-rtic = ["dep:rtic", "barefoc/rtic"]
-std = ["barefoc/std", "mt6xxx-rs?/std", "tmag-rs?/std"]
+defmt = ["dep:defmt", "barefoc-core/defmt", "mt6xxx-rs?/defmt"]
+rtic = ["dep:rtic", "barefoc-core/rtic"]
+std = ["barefoc-core/std", "mt6xxx-rs?/std", "tmag-rs?/std"]
 commander = ["dep:barefoc-commander"]
 drv83xx = ["dep:drv83xx-rs"]
 encoders = ["dep:mt6xxx-rs"]
-kinematics = ["barefoc/kinematics"]
+kinematics = ["barefoc-core/kinematics"]
 mt6xxx = ["dep:mt6xxx-rs"]
 tmag = ["dep:tmag-rs"]
 # ADC-backed NTC thermistor temperature sensor (NtcThermistor).

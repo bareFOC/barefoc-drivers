@@ -9,9 +9,9 @@
 //! speeds. Communication is performed over a standard 16-bit SPI transaction
 //! (SPI Mode 1) with an even-parity bit and error flag verification.
 
-use barefoc::common::time::Clock;
-use barefoc::math::_2PI;
-use barefoc::traits::sensor::{Sensor, SensorBase};
+use barefoc_core::common::time::Clock;
+use barefoc_core::math::_2PI;
+use barefoc_core::traits::sensor::{Sensor, SensorBase};
 use core::cell::RefCell;
 use embedded_hal::spi::SpiDevice;
 

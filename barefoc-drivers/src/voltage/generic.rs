@@ -6,8 +6,8 @@
 //!
 //! Supports reading voltage via hardware ADC pins implementing [`AdcPin`] or via custom closures.
 
-use barefoc::common::time::Clock;
-use barefoc::traits::adc::AdcPin;
+use barefoc_core::common::time::Clock;
+use barefoc_core::traits::adc::AdcPin;
 use super::{VoltageSense, VoltageSensor};
 
 /// Wrapper struct adapting a closure `FnMut() -> u16` into an [`AdcPin`].

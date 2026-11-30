@@ -26,7 +26,7 @@ mod tests {
 
     use super::*;
     use crate::encoders::test_utils::MockClock;
-    use barefoc::traits::sensor::Sensor;
+    use barefoc_core::traits::sensor::Sensor;
     use embedded_hal_mock::eh1::spi::{Mock as SpiMock, Transaction as SpiTransaction};
 
     fn make_read_tx(bytes: Vec<u8>) -> [SpiTransaction<u8>; 3] {

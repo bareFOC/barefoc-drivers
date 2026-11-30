@@ -14,7 +14,7 @@
 //! - **Generic SSI**: Configurable 12..24 bit industrial absolute SSI encoder reader
 //!   with optional Gray code decoding.
 //!
-//! All drivers implement [`barefoc::traits::sensor::Sensor`], enabling 1-line linking
+//! All drivers implement [`barefoc_core::traits::sensor::Sensor`], enabling 1-line linking
 //! into BareFOC motors (`motor.link_sensor(&mut sensor)`).
 //!
 //! ## Upstream References
@@ -112,7 +112,7 @@ impl<CommErr: std::error::Error + 'static> std::error::Error for EncoderError<Co
 
 #[cfg(test)]
 pub(crate) mod test_utils {
-    use barefoc::common::time::Clock;
+    use barefoc_core::common::time::Clock;
     use core::cell::Cell;
 
     pub struct MockClock(Cell<u32>);

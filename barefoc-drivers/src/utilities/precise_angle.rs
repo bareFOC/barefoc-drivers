@@ -35,10 +35,10 @@ impl PreciseAngle {
 
     /// Construct a `PreciseAngle` from an angle in radians (`f32`).
     pub fn from_radians(radians: f32) -> Self {
-        let rot_f = libm::floorf(radians / barefoc::math::_2PI);
+        let rot_f = libm::floorf(radians / barefoc_core::math::_2PI);
         let mut rotations = rot_f as i32;
-        let rem = radians - (rot_f * barefoc::math::_2PI);
-        let ticks_f = libm::roundf(rem * Self::CPR as f32 / barefoc::math::_2PI);
+        let rem = radians - (rot_f * barefoc_core::math::_2PI);
+        let ticks_f = libm::roundf(rem * Self::CPR as f32 / barefoc_core::math::_2PI);
         let mut angle = ticks_f as u16;
         if angle >= Self::CPR {
             angle = 0;
@@ -65,7 +65,7 @@ impl PreciseAngle {
     /// Returns the shaft angle modulo $2\pi$ in radians (`f32`).
     #[inline]
     pub fn get_shaft_angle(&self) -> f32 {
-        self.angle as f32 * barefoc::math::_2PI / Self::CPR as f32
+        self.angle as f32 * barefoc_core::math::_2PI / Self::CPR as f32
     }
 
     /// Returns the number of full motor revolutions.
@@ -83,8 +83,8 @@ impl PreciseAngle {
     /// Returns the total angle including all rotations in radians (`f32`).
     #[inline]
     pub fn as_float(&self) -> f32 {
-        (self.angle as f32 * barefoc::math::_2PI / Self::CPR as f32)
-            + (self.rotations as f32 * barefoc::math::_2PI)
+        (self.angle as f32 * barefoc_core::math::_2PI / Self::CPR as f32)
+            + (self.rotations as f32 * barefoc_core::math::_2PI)
     }
 
     /// Returns the total angle including all rotations in radians with 64-bit precision (`f64`).
@@ -189,7 +189,7 @@ impl From<f64> for PreciseAngle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use barefoc::math::_2PI;
+    use barefoc_core::math::_2PI;
 
     #[test]
     fn test_precise_angle_conversions() {

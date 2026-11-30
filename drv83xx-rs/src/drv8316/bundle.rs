@@ -2,17 +2,17 @@
 //!
 //! Provides `Drv8316Driver6PWM` and `Drv8316Driver3PWM` which wrap SPI configuration,
 //! PWM generation, and hardware fault monitoring into a unified struct implementing
-//! `barefoc::traits::driver::BLDCDriver`.
+//! `barefoc_core::traits::driver::BLDCDriver`.
 //!
 //! Also provides the 1-line `create_current_sense()` factory method that automatically
 //! configures `LowsideCurrentSense` with the internal CSA gain ($1 / G_{CSA}$) and
 //! zero-offset ($V_{REF} / 2$).
 
-use barefoc::common::time::Clock;
-use barefoc::current_sense::lowside::LowsideCurrentSense;
-use barefoc::traits::adc::AdcPin;
-use barefoc::traits::current_sense::CurrentSense;
-use barefoc::traits::driver::{
+use barefoc_core::common::time::Clock;
+use barefoc_core::current_sense::lowside::LowsideCurrentSense;
+use barefoc_core::traits::adc::AdcPin;
+use barefoc_core::traits::current_sense::CurrentSense;
+use barefoc_core::traits::driver::{
     BLDCDriver, DriverType, FOCDriver, FocDriverParams, PhaseState,
 };
 use embedded_hal::digital::InputPin;
@@ -315,9 +315,9 @@ where
 mod tests {
     use super::*;
     use crate::drv8316::config::Drv8316CsaGain;
-    use barefoc::traits::adc::AdcPin;
-    use barefoc::traits::current_sense::CurrentSense;
-    use barefoc::traits::driver::{BLDCDriver, DriverType, FOCDriver, FocDriverParams, PhaseState};
+    use barefoc_core::traits::adc::AdcPin;
+    use barefoc_core::traits::current_sense::CurrentSense;
+    use barefoc_core::traits::driver::{BLDCDriver, DriverType, FOCDriver, FocDriverParams, PhaseState};
     use embedded_hal_mock::eh1::spi::Mock as SpiMock;
 
     struct DummyClock;

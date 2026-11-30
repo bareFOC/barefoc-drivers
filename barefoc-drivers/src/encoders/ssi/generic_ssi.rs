@@ -6,9 +6,9 @@
 //!
 //! Features configurable resolution (12..24 bits) and optional Gray code decoding.
 
-use barefoc::common::time::Clock;
-use barefoc::math::_2PI;
-use barefoc::traits::sensor::{Sensor, SensorBase};
+use barefoc_core::common::time::Clock;
+use barefoc_core::math::_2PI;
+use barefoc_core::traits::sensor::{Sensor, SensorBase};
 use core::cell::RefCell;
 use embedded_hal::spi::SpiDevice;
 
@@ -202,7 +202,7 @@ mod tests {
         let raw = sensor.read_raw_count().unwrap();
         assert_eq!(raw, 32768);
         let rad = sensor.read_angle_radians().unwrap();
-        assert!((rad - barefoc::math::_PI).abs() < 1e-4);
+        assert!((rad - barefoc_core::math::_PI).abs() < 1e-4);
         drop(sensor);
         spi.done();
     }
@@ -243,7 +243,7 @@ mod tests {
 
         sensor.update(&clock);
         let angle = sensor.get_mechanical_angle();
-        assert!((angle - barefoc::math::_PI).abs() < 1e-4);
+        assert!((angle - barefoc_core::math::_PI).abs() < 1e-4);
         drop(sensor);
         spi.done();
     }

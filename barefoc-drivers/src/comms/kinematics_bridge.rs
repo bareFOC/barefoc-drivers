@@ -1,25 +1,25 @@
 //! # Kinematics register bridge (feature `kinematics`)
 //!
 //! Implements [`RegisterBridge`] for:
-//! - [`barefoc::kinematics::actuator::Actuator1DOF`]
-//! - [`barefoc::kinematics::actuator::Actuator2DOF`]
-//! - [`barefoc::kinematics::transmission::LinearGear`]
-//! - [`barefoc::kinematics::transmission::CoupledDifferential`]
-//! - [`barefoc::kinematics::transmission::LutTransmission`]
-//! - [`barefoc::kinematics::transmission::FourBarLinkage`]
-//! - [`barefoc::kinematics::transmission::EccentricCam`]
-//! - [`barefoc::kinematics::transmission::AnalyticalLinkage`]
+//! - [`barefoc_core::kinematics::actuator::Actuator1DOF`]
+//! - [`barefoc_core::kinematics::actuator::Actuator2DOF`]
+//! - [`barefoc_core::kinematics::transmission::LinearGear`]
+//! - [`barefoc_core::kinematics::transmission::CoupledDifferential`]
+//! - [`barefoc_core::kinematics::transmission::LutTransmission`]
+//! - [`barefoc_core::kinematics::transmission::FourBarLinkage`]
+//! - [`barefoc_core::kinematics::transmission::EccentricCam`]
+//! - [`barefoc_core::kinematics::transmission::AnalyticalLinkage`]
 
 #[cfg(feature = "kinematics")]
-use barefoc::common::time::Clock;
+use barefoc_core::common::time::Clock;
 #[cfg(feature = "kinematics")]
 use crate::comms::{RegisterBridge, RegisterError, RegisterId, RegisterValue};
 #[cfg(feature = "kinematics")]
-use barefoc::kinematics::actuator::{Actuator1DOF, Actuator2DOF};
+use barefoc_core::kinematics::actuator::{Actuator1DOF, Actuator2DOF};
 #[cfg(feature = "kinematics")]
-use barefoc::kinematics::sensor::Sensor2D;
+use barefoc_core::kinematics::sensor::Sensor2D;
 #[cfg(feature = "kinematics")]
-use barefoc::kinematics::transmission::{
+use barefoc_core::kinematics::transmission::{
     AnalyticalLinkage, CoupledDifferential, EccentricCam, FourBarLinkage, LinearGear,
     LutTransmission,
 };
@@ -628,10 +628,10 @@ impl RegisterBridge for AnalyticalLinkage {
 #[cfg(all(test, feature = "kinematics"))]
 mod tests {
     use super::*;
-    use barefoc::common::pid::PIDController;
-    use barefoc::kinematics::sensor::MockSensor2D;
-    use barefoc::motor::base::{MotorConfig, NullClock};
-    use barefoc::traits::sensor::{Sensor, SensorBase};
+    use barefoc_core::common::pid::PIDController;
+    use barefoc_core::kinematics::sensor::MockSensor2D;
+    use barefoc_core::motor::base::{MotorConfig, NullClock};
+    use barefoc_core::traits::sensor::{Sensor, SensorBase};
 
     struct MockSensor {
         base: SensorBase,
@@ -888,7 +888,7 @@ mod tests {
 
     #[test]
     fn test_linkage_and_cam_register_bridge() {
-        let mut fb = FourBarLinkage::new(100.0, 30.0, 80.0, 50.0, barefoc::kinematics::transmission::FourBarBranch::Open);
+        let mut fb = FourBarLinkage::new(100.0, 30.0, 80.0, 50.0, barefoc_core::kinematics::transmission::FourBarBranch::Open);
         assert_eq!(fb.read_reg(RegisterId::TransmissionType), Ok(RegisterValue::U8(3)));
         assert_eq!(fb.read_reg(RegisterId::LinkageL1), Ok(RegisterValue::Float(100.0)));
         assert_eq!(fb.read_reg(RegisterId::LinkageL2_L4), Ok(RegisterValue::Float3([30.0, 80.0, 50.0])));

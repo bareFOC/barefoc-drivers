@@ -7,12 +7,12 @@
 //! Computes smooth target velocity setpoints adhering to acceleration, maximum velocity,
 //! and deceleration limits for point-to-point moves.
 
-use barefoc::common::time::Clock;
-use barefoc::math::NOT_SET;
-use barefoc::motor::base::FOCMotor;
-use barefoc::traits::current_sense::CurrentSense;
-use barefoc::traits::driver::FOCDriver;
-use barefoc::traits::sensor::Sensor;
+use barefoc_core::common::time::Clock;
+use barefoc_core::math::NOT_SET;
+use barefoc_core::motor::base::FOCMotor;
+use barefoc_core::traits::current_sense::CurrentSense;
+use barefoc_core::traits::driver::FOCDriver;
+use barefoc_core::traits::sensor::Sensor;
 
 /// Velocity profile generator for trapezoidal motion planning.
 ///

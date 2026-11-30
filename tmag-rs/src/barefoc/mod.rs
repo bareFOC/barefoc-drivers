@@ -1,8 +1,8 @@
 //! # barefoc — BareFOC Trait Implementations
 //!
 //! Provides first-class integration with the BareFOC motor control and kinematics ecosystem:
-//! - [`Tmag5273Sensor`]: Implements [`barefoc::traits::sensor::Sensor`] for 1-DOF joint control.
-//! - [`Tmag5273Sensor2D`]: Implements [`barefoc::kinematics::sensor::Sensor2D`] for 2-DOF coupled differential joints.
+//! - [`Tmag5273Sensor`]: Implements [`barefoc_core::traits::sensor::Sensor`] for 1-DOF joint control.
+//! - [`Tmag5273Sensor2D`]: Implements [`barefoc_core::kinematics::sensor::Sensor2D`] for 2-DOF coupled differential joints.
 
 pub mod sensor_1d;
 pub mod sensor_2d;

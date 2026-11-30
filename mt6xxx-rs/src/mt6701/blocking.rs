@@ -20,7 +20,7 @@ pub struct Mt6701<SPI> {
     last_status: Cell<Mt6701Status>,
     last_good_raw: Cell<u16>,
     #[cfg(feature = "barefoc")]
-    pub(crate) base: barefoc::traits::sensor::SensorBase,
+    pub(crate) base: barefoc_core::traits::sensor::SensorBase,
 }
 
 impl<SPI: SpiDevice> Mt6701<SPI> {
@@ -43,7 +43,7 @@ impl<SPI: SpiDevice> Mt6701<SPI> {
             last_status: Cell::new(Mt6701Status::default()),
             last_good_raw: Cell::new(0),
             #[cfg(feature = "barefoc")]
-            base: barefoc::traits::sensor::SensorBase::new(),
+            base: barefoc_core::traits::sensor::SensorBase::new(),
         }
     }
 

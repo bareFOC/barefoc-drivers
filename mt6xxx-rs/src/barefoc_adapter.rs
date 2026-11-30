@@ -4,8 +4,8 @@
 //! - [`MagneticSensorMT6701SSI.h`](ref/Miniata/simplefoc-drivers/src/encoders/mt6701/MagneticSensorMT6701SSI.h)
 //! - [`MagneticSensorMT6701SSI.cpp`](ref/Miniata/simplefoc-drivers/src/encoders/mt6701/MagneticSensorMT6701SSI.cpp)
 
-use barefoc::common::time::Clock;
-use barefoc::traits::sensor::{
+use barefoc_core::common::time::Clock;
+use barefoc_core::traits::sensor::{
     Sensor, SensorBase, SensorConfig, SensorConfigError, SensorRuntimeConfig, SensorStatus,
 };
 use embedded_hal::spi::SpiDevice;

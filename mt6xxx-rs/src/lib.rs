@@ -15,7 +15,7 @@
 //!   On persistent error, holds the last known good angle and raises a sticky fault flag — never
 //!   injecting discontinuous velocity spikes (such as $-1.0$ rad) into the FOC motor control loop.
 //! - **Async & Blocking**: Supports both `embedded-hal` 1.0 (blocking) and `embedded-hal-async` 1.0 (DMA).
-//! - **BareFOC Sensor Integration**: Direct implementation of [`barefoc::traits::sensor::Sensor`].
+//! - **BareFOC Sensor Integration**: Direct implementation of [`barefoc_core::traits::sensor::Sensor`].
 //!
 //! ## Upstream References
 //! - [`MagneticSensorMT6701SSI.h`](https://github.com/simplefoc/Arduino-FOC-drivers/tree/master/src/encoders/mt6701/MagneticSensorMT6701SSI.h)
@@ -217,10 +217,10 @@ mod tests {
     #[cfg(feature = "barefoc")]
     #[test]
     fn test_barefoc_sensor_trait_integration() {
-        use barefoc::traits::sensor::Sensor;
+        use barefoc_core::traits::sensor::Sensor;
 
         struct TestClock(core::cell::Cell<u32>);
-        impl barefoc::common::time::Clock for TestClock {
+        impl barefoc_core::common::time::Clock for TestClock {
             fn now_us(&self) -> u32 {
                 let val = self.0.get();
                 self.0.set(val + 1000);

@@ -1,17 +1,17 @@
 //! # comms::bridge — Motor State Register Bridge
 //!
 //! Maps between SimpleFOC registers ([`RegisterId`], [`RegisterValue`]) and
-//! [`barefoc::motor::base::MotorConfig`].
+//! [`barefoc_core::motor::base::MotorConfig`].
 //!
 //! References upstream [`SimpleFOCRegisters.cpp`](source/Arduino-FOC-drivers/src/comms/SimpleFOCRegisters.cpp).
 
-use barefoc::common::time::Clock;
-use barefoc::math::{self, NOT_SET};
-use barefoc::motor::base::MotorConfig;
-use barefoc::motor::enums::{
+use barefoc_core::common::time::Clock;
+use barefoc_core::math::{self, NOT_SET};
+use barefoc_core::motor::base::MotorConfig;
+use barefoc_core::motor::enums::{
     FOCModulationType, MotionControlType, TorqueControlType,
 };
-use barefoc::traits::sensor::Direction;
+use barefoc_core::traits::sensor::Direction;
 
 use super::registers::{RegisterError, RegisterId, RegisterValue};
 
@@ -340,8 +340,8 @@ pub fn write_register<C: Clock>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use barefoc::motor::base::NullClock;
-    use barefoc::motor::enums::FOCMotorStatus;
+    use barefoc_core::motor::base::NullClock;
+    use barefoc_core::motor::enums::FOCMotorStatus;
 
     #[test]
     fn test_read_motor_config() {
@@ -497,7 +497,7 @@ pub trait RegisterBridge {
     fn write_reg(&mut self, id: RegisterId, val: RegisterValue) -> Result<(), RegisterError>;
 }
 
-impl<C: barefoc::common::time::Clock> RegisterBridge for MotorConfig<C> {
+impl<C: barefoc_core::common::time::Clock> RegisterBridge for MotorConfig<C> {
     fn read_reg(&self, id: RegisterId) -> Result<RegisterValue, RegisterError> {
         read_register(self, id)
     }
@@ -510,20 +510,20 @@ impl<C: barefoc::common::time::Clock> RegisterBridge for MotorConfig<C> {
 // RegisterBridge impls for the concrete motor types (task 1.4)
 // ---------------------------------------------------------------------------
 
-use barefoc::motor::base::FOCMotor;
-use barefoc::motor::bldc::BLDCMotor;
-use barefoc::motor::stepper::StepperMotor;
-use barefoc::motor::hybrid_stepper::HybridStepperMotor;
-use barefoc::traits::driver::{BLDCDriver, StepperDriver};
+use barefoc_core::motor::base::FOCMotor;
+use barefoc_core::motor::bldc::BLDCMotor;
+use barefoc_core::motor::stepper::StepperMotor;
+use barefoc_core::motor::hybrid_stepper::HybridStepperMotor;
+use barefoc_core::traits::driver::{BLDCDriver, StepperDriver};
 
 macro_rules! motor_register_bridge {
     ($MotorType:ident, $DriverBound:ident) => {
         impl<'clk, S, D, CS, C> RegisterBridge for $MotorType<'clk, S, D, CS, C>
         where
-            S: barefoc::traits::sensor::Sensor<C>,
+            S: barefoc_core::traits::sensor::Sensor<C>,
             D: $DriverBound,
-            CS: barefoc::traits::current_sense::CurrentSense,
-            C: barefoc::common::time::Clock,
+            CS: barefoc_core::traits::current_sense::CurrentSense,
+            C: barefoc_core::common::time::Clock,
         {
             fn read_reg(&self, id: RegisterId) -> Result<RegisterValue, RegisterError> {
                 match id {

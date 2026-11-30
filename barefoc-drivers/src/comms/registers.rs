@@ -7,7 +7,7 @@
 //! Provides the canonical register enumeration (`RegisterId`), payload enumeration
 //! (`RegisterValue`), and `#![no_std]`, zero-allocation binary serialization routines.
 
-use barefoc::traits::driver::PhaseState;
+use barefoc_core::traits::driver::PhaseState;
 
 /// Protocol version identifier matching upstream `SIMPLEFOC_REGISTERS_VERSION`.
 pub const SIMPLEFOC_REGISTERS_VERSION: u8 = 0x01;
@@ -1052,11 +1052,11 @@ mod tests {
         // Position: rotations (i32) + angle (f32)
         let pos = RegisterValue::Position {
             rotations: -42,
-            angle: barefoc::math::_PI,
+            angle: barefoc_core::math::_PI,
         };
         assert_eq!(pos.to_bytes(&mut buf).unwrap(), 8);
         assert_eq!(buf[..4], (-42i32).to_le_bytes());
-        assert_eq!(buf[4..8], barefoc::math::_PI.to_le_bytes());
+        assert_eq!(buf[4..8], barefoc_core::math::_PI.to_le_bytes());
         let decoded = RegisterValue::from_bytes(RegisterId::Position, &buf[..8]).unwrap();
         assert_eq!(decoded, pos);
 

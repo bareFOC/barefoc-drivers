@@ -8,17 +8,17 @@
 //! output a unipolar ground-referenced current ($I_{mirror} = I_{motor} \times A_{IPROPI}$)
 //! converted to a voltage via an external sense resistor $R_{SENS}$.
 //!
-//! [`CurrentMirrorSense`] implements [`barefoc::traits::current_sense::CurrentSense`],
+//! [`CurrentMirrorSense`] implements [`barefoc_core::traits::current_sense::CurrentSense`],
 //! reconstructing bidirectional phase currents using the H-bridge excitation sign.
 
 #![allow(non_camel_case_types)]
 
 use core::marker::PhantomData;
 
-use barefoc::common::time::Clock;
-use barefoc::math::PhaseCurrent;
-use barefoc::traits::adc::AdcPin;
-use barefoc::traits::current_sense::{CurrentSense, CurrentSenseBase};
+use barefoc_core::common::time::Clock;
+use barefoc_core::math::PhaseCurrent;
+use barefoc_core::traits::adc::AdcPin;
+use barefoc_core::traits::current_sense::{CurrentSense, CurrentSenseBase};
 
 /// Current mirror sensing implementation.
 ///
@@ -201,7 +201,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use barefoc::motor::enums::{MotionControlType, TorqueControlType};
+    use barefoc_core::motor::enums::{MotionControlType, TorqueControlType};
     use crate::dc::motor::DummySensor;
     use crate::dc::traits::{DCDriver, DCDriverParams};
     use crate::dc::DCMotor;
