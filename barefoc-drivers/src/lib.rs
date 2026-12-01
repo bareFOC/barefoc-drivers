@@ -46,12 +46,10 @@ pub use barefoc_commander as commander;
 
 pub mod voltage;
 pub mod utilities;
-pub mod dc;
 
 #[cfg(feature = "temperature")]
 pub mod temperature;
 
-pub use dc::CurrentMirrorSense;
 #[cfg(feature = "temperature")]
 pub use temperature::{NtcThermistor, ThermistorModel};
 
@@ -104,44 +102,5 @@ mod tests {
         assert_eq!(p.get_rotations(), 0);
         let planner = TrapezoidalPlanner::new(10.0, 5.0, None, None);
         assert_eq!(planner.get_target(), barefoc_core::math::NOT_SET);
-    }
-
-    #[test]
-    fn test_dc_reexport() {
-        use crate::dc::{CurrentMirrorSense, DCDriver, DCDriverParams, DCMotor, DummyCurrentSense, DummySensor};
-        use barefoc_core::traits::AdcPin;
-
-        struct DummyPin;
-        impl AdcPin for DummyPin {
-            fn read(&mut self) -> u16 {
-                100
-            }
-        }
-
-        struct DummyClock;
-        impl barefoc_core::common::time::Clock for DummyClock {
-            fn now_us(&self) -> u32 {
-                0
-            }
-        }
-        let params = DCDriverParams::new();
-        assert_eq!(params.voltage_power_supply, 12.0);
-        let m: DCMotor<'_, DummySensor<DummyClock>, DummyDriver, DummyCurrentSense, DummyClock> =
-            DCMotor::new(&DummyClock);
-        assert_eq!(m.cfg.pole_pairs, 1);
-
-        let cs: CurrentMirrorSense<DummyPin, DummyClock> =
-            CurrentMirrorSense::new(DummyPin, 200.0, 1500.0, 3.3, 12);
-        assert_eq!(cs.sign(), 1.0);
-
-        struct DummyDriver(DCDriverParams);
-        impl DCDriver for DummyDriver {
-            fn init(&mut self) -> Result<(), ()> { Ok(()) }
-            fn enable(&mut self) {}
-            fn disable(&mut self) {}
-            fn set_pwm(&mut self, _voltage: f32) {}
-            fn params(&self) -> &DCDriverParams { &self.0 }
-            fn params_mut(&mut self) -> &mut DCDriverParams { &mut self.0 }
-        }
     }
 }
