@@ -354,6 +354,14 @@ pub enum RegisterId {
     ScanSensor2 = 0xCC,
     /// Packed scan result slot 3 (`[type, addr, freq_khz_lo, freq_khz_hi]`) - RO (u32, 4 bytes).
     ScanSensor3 = 0xCD,
+    /// Per-slot read-only capability bitmask (+ bit 15 locked) for slot 0 - RO (u16, 2 bytes).
+    Sensor0SupportedMask = 0xCE,
+    /// Per-slot read-only capability bitmask (+ bit 15 locked) for slot 1 - RO (u16, 2 bytes).
+    Sensor1SupportedMask = 0xCF,
+    /// Per-slot read-only capability bitmask (+ bit 15 locked) for slot 2 - RO (u16, 2 bytes).
+    Sensor2SupportedMask = 0xD0,
+    /// Per-slot read-only capability bitmask (+ bit 15 locked) for slot 3 - RO (u16, 2 bytes).
+    Sensor3SupportedMask = 0xD1,
 }
 
 impl TryFrom<u8> for RegisterId {
@@ -514,6 +522,10 @@ impl TryFrom<u8> for RegisterId {
             0xCB => Ok(RegisterId::ScanSensor1),
             0xCC => Ok(RegisterId::ScanSensor2),
             0xCD => Ok(RegisterId::ScanSensor3),
+            0xCE => Ok(RegisterId::Sensor0SupportedMask),
+            0xCF => Ok(RegisterId::Sensor1SupportedMask),
+            0xD0 => Ok(RegisterId::Sensor2SupportedMask),
+            0xD1 => Ok(RegisterId::Sensor3SupportedMask),
             other => Err(RegisterError::UnknownRegister(other)),
         }
     }
@@ -560,7 +572,11 @@ impl RegisterId {
             | RegisterId::ScanSensor0
             | RegisterId::ScanSensor1
             | RegisterId::ScanSensor2
-            | RegisterId::ScanSensor3 => AccessMode::ReadOnly,
+            | RegisterId::ScanSensor3
+            | RegisterId::Sensor0SupportedMask
+            | RegisterId::Sensor1SupportedMask
+            | RegisterId::Sensor2SupportedMask
+            | RegisterId::Sensor3SupportedMask => AccessMode::ReadOnly,
 
             RegisterId::EnableAll | RegisterId::DriverEnable => AccessMode::WriteOnly,
 
@@ -626,7 +642,13 @@ impl RegisterId {
             | RegisterId::CmdScanSensors
             | RegisterId::ScanSensorCount => 1,
 
-            RegisterId::LutPoints | RegisterId::LutPointIndex | RegisterId::HardwareErrorStatus => 2,
+            RegisterId::LutPoints
+            | RegisterId::LutPointIndex
+            | RegisterId::HardwareErrorStatus
+            | RegisterId::Sensor0SupportedMask
+            | RegisterId::Sensor1SupportedMask
+            | RegisterId::Sensor2SupportedMask
+            | RegisterId::Sensor3SupportedMask => 2,
 
             RegisterId::PhaseState => 3,
 
@@ -639,7 +661,7 @@ impl RegisterId {
         }
     }
 
-    pub const ALL: [RegisterId; 153] = [
+    pub const ALL: [RegisterId; 157] = [
         RegisterId::Status,
         RegisterId::Target,
         RegisterId::EnableAll,
@@ -793,11 +815,15 @@ impl RegisterId {
         RegisterId::ScanSensor1,
         RegisterId::ScanSensor2,
         RegisterId::ScanSensor3,
+        RegisterId::Sensor0SupportedMask,
+        RegisterId::Sensor1SupportedMask,
+        RegisterId::Sensor2SupportedMask,
+        RegisterId::Sensor3SupportedMask,
     ];
 
     /// Precomputed 4-byte-aligned, non-overlapping byte offsets for [`RegisterId::ALL`].
-    pub const ALIGNED_OFFSETS: [u16; 153] = {
-        let mut offsets = [0u16; 153];
+    pub const ALIGNED_OFFSETS: [u16; 157] = {
+        let mut offsets = [0u16; 157];
         let mut cursor = 0usize;
         let mut i = 0usize;
         while i < Self::ALL.len() {
@@ -986,7 +1012,13 @@ impl RegisterValue {
             | RegisterId::CmdScanSensors
             | RegisterId::ScanSensorCount => Ok(RegisterValue::U8(buf[0])),
 
-            RegisterId::LutPoints | RegisterId::LutPointIndex | RegisterId::HardwareErrorStatus => {
+            RegisterId::LutPoints
+            | RegisterId::LutPointIndex
+            | RegisterId::HardwareErrorStatus
+            | RegisterId::Sensor0SupportedMask
+            | RegisterId::Sensor1SupportedMask
+            | RegisterId::Sensor2SupportedMask
+            | RegisterId::Sensor3SupportedMask => {
                 let val = u16::from_le_bytes(buf[0..2].try_into().unwrap());
                 Ok(RegisterValue::U16(val))
             }
@@ -1110,7 +1142,7 @@ mod tests {
         assert_eq!(RegisterId::MotorSelect.expected_size(), 1);
 
         // Verify ALL covers all declared variants
-        assert_eq!(RegisterId::ALL.len(), 153);
+        assert_eq!(RegisterId::ALL.len(), 157);
         for id in RegisterId::ALL {
             assert_eq!(RegisterId::try_from(id as u8), Ok(id));
         }
