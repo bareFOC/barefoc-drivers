@@ -342,6 +342,18 @@ pub enum RegisterId {
     Sensor2BusAddr = 0xC6,
     /// Per-slot runtime sensor bus address (I2C addr or SPI CS) for slot 3 - R/W (1 byte).
     Sensor3BusAddr = 0xC7,
+    /// On-demand sensor discovery command trigger (`1` = scan) - R/W (1 byte).
+    CmdScanSensors = 0xC8,
+    /// Number of sensors found by the last on-demand scan (`0..=4`) - RO (1 byte).
+    ScanSensorCount = 0xC9,
+    /// Packed scan result slot 0 (`[type, addr, freq_khz_lo, freq_khz_hi]`) - RO (u32, 4 bytes).
+    ScanSensor0 = 0xCA,
+    /// Packed scan result slot 1 (`[type, addr, freq_khz_lo, freq_khz_hi]`) - RO (u32, 4 bytes).
+    ScanSensor1 = 0xCB,
+    /// Packed scan result slot 2 (`[type, addr, freq_khz_lo, freq_khz_hi]`) - RO (u32, 4 bytes).
+    ScanSensor2 = 0xCC,
+    /// Packed scan result slot 3 (`[type, addr, freq_khz_lo, freq_khz_hi]`) - RO (u32, 4 bytes).
+    ScanSensor3 = 0xCD,
 }
 
 impl TryFrom<u8> for RegisterId {
@@ -496,6 +508,12 @@ impl TryFrom<u8> for RegisterId {
             0xC5 => Ok(RegisterId::Sensor1BusAddr),
             0xC6 => Ok(RegisterId::Sensor2BusAddr),
             0xC7 => Ok(RegisterId::Sensor3BusAddr),
+            0xC8 => Ok(RegisterId::CmdScanSensors),
+            0xC9 => Ok(RegisterId::ScanSensorCount),
+            0xCA => Ok(RegisterId::ScanSensor0),
+            0xCB => Ok(RegisterId::ScanSensor1),
+            0xCC => Ok(RegisterId::ScanSensor2),
+            0xCD => Ok(RegisterId::ScanSensor3),
             other => Err(RegisterError::UnknownRegister(other)),
         }
     }
@@ -537,7 +555,12 @@ impl RegisterId {
             | RegisterId::HardwareErrorStatus
             | RegisterId::PresentBusVoltage
             | RegisterId::PresentTemperature
-            | RegisterId::SensorFaultStatus => AccessMode::ReadOnly,
+            | RegisterId::SensorFaultStatus
+            | RegisterId::ScanSensorCount
+            | RegisterId::ScanSensor0
+            | RegisterId::ScanSensor1
+            | RegisterId::ScanSensor2
+            | RegisterId::ScanSensor3 => AccessMode::ReadOnly,
 
             RegisterId::EnableAll | RegisterId::DriverEnable => AccessMode::WriteOnly,
 
@@ -599,7 +622,9 @@ impl RegisterId {
             | RegisterId::Sensor0BusAddr
             | RegisterId::Sensor1BusAddr
             | RegisterId::Sensor2BusAddr
-            | RegisterId::Sensor3BusAddr => 1,
+            | RegisterId::Sensor3BusAddr
+            | RegisterId::CmdScanSensors
+            | RegisterId::ScanSensorCount => 1,
 
             RegisterId::LutPoints | RegisterId::LutPointIndex | RegisterId::HardwareErrorStatus => 2,
 
@@ -614,7 +639,7 @@ impl RegisterId {
         }
     }
 
-    pub const ALL: [RegisterId; 147] = [
+    pub const ALL: [RegisterId; 153] = [
         RegisterId::Status,
         RegisterId::Target,
         RegisterId::EnableAll,
@@ -762,14 +787,20 @@ impl RegisterId {
         RegisterId::Sensor1BusAddr,
         RegisterId::Sensor2BusAddr,
         RegisterId::Sensor3BusAddr,
+        RegisterId::CmdScanSensors,
+        RegisterId::ScanSensorCount,
+        RegisterId::ScanSensor0,
+        RegisterId::ScanSensor1,
+        RegisterId::ScanSensor2,
+        RegisterId::ScanSensor3,
     ];
 
     /// Precomputed 4-byte-aligned, non-overlapping byte offsets for [`RegisterId::ALL`].
-    pub const ALIGNED_OFFSETS: [u16; 147] = {
-        let mut offsets = [0u16; 147];
+    pub const ALIGNED_OFFSETS: [u16; 153] = {
+        let mut offsets = [0u16; 153];
         let mut cursor = 0usize;
         let mut i = 0usize;
-        while i < 147 {
+        while i < Self::ALL.len() {
             offsets[i] = cursor as u16;
             let size = Self::ALL[i].expected_size();
             let stride = (size + 3) & !3;
@@ -781,7 +812,7 @@ impl RegisterId {
 
     /// Total byte span occupied by all registers in [`RegisterId::ALL`], 4-byte aligned.
     pub const ALIGNED_SPAN: u16 = {
-        let last_idx = 146usize;
+        let last_idx = Self::ALL.len() - 1;
         let last_off = Self::ALIGNED_OFFSETS[last_idx] as usize;
         let last_stride = (Self::ALL[last_idx].expected_size() + 3) & !3;
         (last_off + last_stride) as u16
@@ -951,7 +982,9 @@ impl RegisterValue {
             | RegisterId::Sensor0BusAddr
             | RegisterId::Sensor1BusAddr
             | RegisterId::Sensor2BusAddr
-            | RegisterId::Sensor3BusAddr => Ok(RegisterValue::U8(buf[0])),
+            | RegisterId::Sensor3BusAddr
+            | RegisterId::CmdScanSensors
+            | RegisterId::ScanSensorCount => Ok(RegisterValue::U8(buf[0])),
 
             RegisterId::LutPoints | RegisterId::LutPointIndex | RegisterId::HardwareErrorStatus => {
                 let val = u16::from_le_bytes(buf[0..2].try_into().unwrap());
@@ -984,7 +1017,11 @@ impl RegisterValue {
             | RegisterId::PwmFrequency
             | RegisterId::StallTimeoutMs
             | RegisterId::SysTime
-            | RegisterId::SensorBusFreqHz => {
+            | RegisterId::SensorBusFreqHz
+            | RegisterId::ScanSensor0
+            | RegisterId::ScanSensor1
+            | RegisterId::ScanSensor2
+            | RegisterId::ScanSensor3 => {
                 let val = u32::from_le_bytes(buf[0..4].try_into().unwrap());
                 Ok(RegisterValue::U32(val))
             }
@@ -1073,7 +1110,7 @@ mod tests {
         assert_eq!(RegisterId::MotorSelect.expected_size(), 1);
 
         // Verify ALL covers all declared variants
-        assert_eq!(RegisterId::ALL.len(), 147);
+        assert_eq!(RegisterId::ALL.len(), 153);
         for id in RegisterId::ALL {
             assert_eq!(RegisterId::try_from(id as u8), Ok(id));
         }

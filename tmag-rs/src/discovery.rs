@@ -12,8 +12,9 @@ use crate::types::DeviceVariant;
 /// Standard factory candidate I2C addresses for TMAG5273 (A1..D2).
 pub const CANDIDATE_ADDRESSES: [u8; 4] = [0x35, 0x22, 0x78, 0x44];
 
-/// Standard probing bus frequencies in Hz (100 kHz, 500 kHz, 1 MHz).
-pub const CANDIDATE_FREQUENCIES_HZ: [u32; 3] = [100_000, 500_000, 1_000_000];
+/// Standard probing bus frequencies in Hz (50 kHz, 100 kHz, 400 kHz, 1 MHz),
+/// re-exported from [`barefoc_core::STANDARD_I2C_FREQUENCIES_HZ`].
+pub use barefoc_core::STANDARD_I2C_FREQUENCIES_HZ as CANDIDATE_FREQUENCIES_HZ;
 
 /// Expected Texas Instruments 16-bit manufacturer ID in little-endian (`0x5449` = 'TI').
 pub const TI_MANUFACTURER_ID: u16 = 0x5449;
@@ -181,13 +182,13 @@ mod tests {
             mfg_id: TI_MANUFACTURER_ID,
             dev_id: 0x01, // B1
         };
-        let mut freqs_tried = [0u32; 3];
+        let mut freqs_tried = [0u32; 4];
         let mut idx = 0;
         let (addr, variant) = discover_with_frequencies(
             &mut mock,
             &CANDIDATE_FREQUENCIES_HZ,
             |freq| {
-                if idx < 3 {
+                if idx < 4 {
                     freqs_tried[idx] = freq;
                     idx += 1;
                 }
@@ -197,6 +198,6 @@ mod tests {
 
         assert_eq!(addr, 0x22);
         assert_eq!(variant, DeviceVariant::B1);
-        assert_eq!(freqs_tried, [100_000, 0, 0]);
+        assert_eq!(freqs_tried, [50_000, 0, 0, 0]);
     }
 }

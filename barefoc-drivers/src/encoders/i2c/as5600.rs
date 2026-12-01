@@ -24,6 +24,28 @@ pub const AS5600_DEFAULT_I2C_ADDR: u8 = 0x36;
 /// Counts per revolution for the 12-bit AS5600 sensor ($2^{12} = 4096$).
 pub const AS5600_CPR: f32 = 4096.0;
 
+/// Probe an I²C address for an AS5600 magnetic encoder.
+///
+/// Reads the `STATUS` register (`0x0B`) and verifies that reserved bits (`0..=2`, `6..=7`)
+/// are clear, returning the decoded [`As5600Status`] on success.
+pub fn probe_device<I2C: I2c>(
+    i2c: &mut I2C,
+    addr: u8,
+) -> Result<As5600Status, EncoderError<I2C::Error>> {
+    let mut buf = [0u8; 1];
+    i2c.write_read(addr, &[reg::STATUS], &mut buf)
+        .map_err(EncoderError::Communication)?;
+    let val = buf[0];
+    if (val & 0xC7) != 0 {
+        return Err(EncoderError::DeviceError);
+    }
+    Ok(As5600Status {
+        magnet_detected: (val & (1 << 5)) != 0,
+        magnet_too_weak: (val & (1 << 4)) != 0,
+        magnet_too_strong: (val & (1 << 3)) != 0,
+    })
+}
+
 /// Register addresses for AS5600.
 pub mod reg {
     /// Number of programming burns remaining.
@@ -295,5 +317,21 @@ mod tests {
         assert!((angle - expected).abs() < 1e-4);
         drop(sensor);
         i2c.done();
+    }
+
+    #[test]
+    fn test_as5600_probe_device() {
+        let expectations = [
+            I2cTransaction::write_read(AS5600_DEFAULT_I2C_ADDR, vec![reg::STATUS], vec![0x20]),
+            I2cTransaction::write_read(AS5600_DEFAULT_I2C_ADDR, vec![reg::STATUS], vec![0xC1]),
+        ];
+        let mut mock = I2cMock::new(&expectations);
+        let status = probe_device(&mut mock, AS5600_DEFAULT_I2C_ADDR).expect("valid AS5600");
+        assert!(status.magnet_detected);
+        assert!(matches!(
+            probe_device(&mut mock, AS5600_DEFAULT_I2C_ADDR),
+            Err(EncoderError::DeviceError)
+        ));
+        mock.done();
     }
 }
