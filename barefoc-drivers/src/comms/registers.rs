@@ -362,6 +362,22 @@ pub enum RegisterId {
     Sensor2SupportedMask = 0xD0,
     /// Per-slot read-only capability bitmask (+ bit 15 locked) for slot 3 - RO (u16, 2 bytes).
     Sensor3SupportedMask = 0xD1,
+    /// 2-DOF polar boundary LUT enable flag (`0=off, 1=on`) - R/W (1 byte).
+    BoundaryEnabled = 0xD2,
+    /// 2-DOF boot homing mode (`0=AbsoluteOnce, 1=CornerAtBoot`) - R/W (1 byte).
+    HomingMode = 0xD3,
+    /// 2-DOF polar boundary center alpha (rad) - R/W (float, 4 bytes).
+    BoundaryCenterAlpha = 0xD4,
+    /// 2-DOF polar boundary center beta (rad) - R/W (float, 4 bytes).
+    BoundaryCenterBeta = 0xD5,
+    /// 2-DOF polar boundary inward safety margin (rad) - R/W (float, 4 bytes).
+    BoundaryMargin = 0xD6,
+    /// 2-DOF polar boundary ray index selector (`0..15`) - R/W (1 byte).
+    BoundaryRayIndex = 0xD7,
+    /// 2-DOF polar boundary ray radius at `BoundaryRayIndex` (rad) - R/W (float, 4 bytes).
+    BoundaryRayRadius = 0xD8,
+    /// 2-DOF calibration current ray / progress (`0..100`) - RO (1 byte).
+    Calib2DRayProgress = 0xD9,
 }
 
 impl TryFrom<u8> for RegisterId {
@@ -526,6 +542,14 @@ impl TryFrom<u8> for RegisterId {
             0xCF => Ok(RegisterId::Sensor1SupportedMask),
             0xD0 => Ok(RegisterId::Sensor2SupportedMask),
             0xD1 => Ok(RegisterId::Sensor3SupportedMask),
+            0xD2 => Ok(RegisterId::BoundaryEnabled),
+            0xD3 => Ok(RegisterId::HomingMode),
+            0xD4 => Ok(RegisterId::BoundaryCenterAlpha),
+            0xD5 => Ok(RegisterId::BoundaryCenterBeta),
+            0xD6 => Ok(RegisterId::BoundaryMargin),
+            0xD7 => Ok(RegisterId::BoundaryRayIndex),
+            0xD8 => Ok(RegisterId::BoundaryRayRadius),
+            0xD9 => Ok(RegisterId::Calib2DRayProgress),
             other => Err(RegisterError::UnknownRegister(other)),
         }
     }
@@ -576,7 +600,8 @@ impl RegisterId {
             | RegisterId::Sensor0SupportedMask
             | RegisterId::Sensor1SupportedMask
             | RegisterId::Sensor2SupportedMask
-            | RegisterId::Sensor3SupportedMask => AccessMode::ReadOnly,
+            | RegisterId::Sensor3SupportedMask
+            | RegisterId::Calib2DRayProgress => AccessMode::ReadOnly,
 
             RegisterId::EnableAll | RegisterId::DriverEnable => AccessMode::WriteOnly,
 
@@ -640,7 +665,11 @@ impl RegisterId {
             | RegisterId::Sensor2BusAddr
             | RegisterId::Sensor3BusAddr
             | RegisterId::CmdScanSensors
-            | RegisterId::ScanSensorCount => 1,
+            | RegisterId::ScanSensorCount
+            | RegisterId::BoundaryEnabled
+            | RegisterId::HomingMode
+            | RegisterId::BoundaryRayIndex
+            | RegisterId::Calib2DRayProgress => 1,
 
             RegisterId::LutPoints
             | RegisterId::LutPointIndex
@@ -661,7 +690,7 @@ impl RegisterId {
         }
     }
 
-    pub const ALL: [RegisterId; 157] = [
+    pub const ALL: [RegisterId; 165] = [
         RegisterId::Status,
         RegisterId::Target,
         RegisterId::EnableAll,
@@ -819,11 +848,19 @@ impl RegisterId {
         RegisterId::Sensor1SupportedMask,
         RegisterId::Sensor2SupportedMask,
         RegisterId::Sensor3SupportedMask,
+        RegisterId::BoundaryEnabled,
+        RegisterId::HomingMode,
+        RegisterId::BoundaryCenterAlpha,
+        RegisterId::BoundaryCenterBeta,
+        RegisterId::BoundaryMargin,
+        RegisterId::BoundaryRayIndex,
+        RegisterId::BoundaryRayRadius,
+        RegisterId::Calib2DRayProgress,
     ];
 
     /// Precomputed 4-byte-aligned, non-overlapping byte offsets for [`RegisterId::ALL`].
-    pub const ALIGNED_OFFSETS: [u16; 157] = {
-        let mut offsets = [0u16; 157];
+    pub const ALIGNED_OFFSETS: [u16; 165] = {
+        let mut offsets = [0u16; 165];
         let mut cursor = 0usize;
         let mut i = 0usize;
         while i < Self::ALL.len() {
@@ -1010,7 +1047,11 @@ impl RegisterValue {
             | RegisterId::Sensor2BusAddr
             | RegisterId::Sensor3BusAddr
             | RegisterId::CmdScanSensors
-            | RegisterId::ScanSensorCount => Ok(RegisterValue::U8(buf[0])),
+            | RegisterId::ScanSensorCount
+            | RegisterId::BoundaryEnabled
+            | RegisterId::HomingMode
+            | RegisterId::BoundaryRayIndex
+            | RegisterId::Calib2DRayProgress => Ok(RegisterValue::U8(buf[0])),
 
             RegisterId::LutPoints
             | RegisterId::LutPointIndex
@@ -1142,7 +1183,7 @@ mod tests {
         assert_eq!(RegisterId::MotorSelect.expected_size(), 1);
 
         // Verify ALL covers all declared variants
-        assert_eq!(RegisterId::ALL.len(), 157);
+        assert_eq!(RegisterId::ALL.len(), 165);
         for id in RegisterId::ALL {
             assert_eq!(RegisterId::try_from(id as u8), Ok(id));
         }
