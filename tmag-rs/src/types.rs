@@ -330,6 +330,69 @@ pub enum MagneticTempCoefficient {
     Ceramic = 2,
 }
 
+impl TryFrom<u8> for MagneticTempCoefficient {
+    type Error = ();
+    fn try_from(v: u8) -> Result<Self, Self::Error> {
+        match v {
+            0 => Ok(Self::None),
+            1 => Ok(Self::NdBFe),
+            2 => Ok(Self::Ceramic),
+            _ => Err(()),
+        }
+    }
+}
+
+/// Magnetic gain channel selection (`MAG_GAIN_CH` in `SENSOR_CONFIG_2[5:4]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[repr(u8)]
+pub enum GainChannel {
+    /// No gain adjustment (`0b00`).
+    #[default]
+    None = 0,
+    /// Apply gain adjustment to the 1st axis in the selected angle pair (`0b01`).
+    Channel1 = 1,
+    /// Apply gain adjustment to the 2nd axis in the selected angle pair (`0b10`).
+    Channel2 = 2,
+}
+
+impl TryFrom<u8> for GainChannel {
+    type Error = ();
+    fn try_from(v: u8) -> Result<Self, Self::Error> {
+        match v {
+            0 => Ok(Self::None),
+            1 => Ok(Self::Channel1),
+            2 => Ok(Self::Channel2),
+            _ => Err(()),
+        }
+    }
+}
+
+/// Convert a normalized gain factor in `[0.0, 1.0]` to the 8-bit `MAG_GAIN_CONFIG` register value.
+///
+/// Maps `0.0 -> 0` and `1.0 -> 255` using `libm::roundf`, clamping out-of-range inputs and
+/// returning `0` for non-finite values.
+#[inline]
+pub fn gain_config_from_factor(factor: f32) -> u8 {
+    if !factor.is_finite() {
+        return 0;
+    }
+    libm::roundf(factor.clamp(0.0, 1.0) * 255.0) as u8
+}
+
+/// Convert a magnetic offset in milliTesla (mT) and full-scale range (mT) to the signed
+/// 8-bit `MAG_OFFSET_CONFIG_x` register encoding per TI TMAG5273 datasheet §7.6.1.11.
+///
+/// Returns `0` if `range_mt <= 0.0` or either input is non-finite.
+#[inline]
+pub fn offset_config_from_mt(offset_mt: f32, range_mt: f32) -> i8 {
+    if !offset_mt.is_finite() || !range_mt.is_finite() || range_mt <= 0.0 {
+        return 0;
+    }
+    let scaled = (offset_mt / range_mt) * 2048.0;
+    libm::roundf(scaled).clamp(-128.0, 127.0) as i8
+}
+
 /// Decoded status flags from `CONV_STATUS` register (0x18).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
@@ -416,6 +479,16 @@ pub struct Config {
     pub read_mode: I2cReadMode,
     /// CRC enable on I2C transactions.
     pub crc_enabled: bool,
+    /// Magnetic temperature compensation coefficient (`MAG_TEMPCO`).
+    pub mag_tempco: MagneticTempCoefficient,
+    /// Magnetic gain channel selection (`MAG_GAIN_CH`).
+    pub gain_channel: GainChannel,
+    /// Volatile magnetic gain configuration (`MAG_GAIN_CONFIG`, 0x09).
+    pub mag_gain_config: u8,
+    /// Volatile magnetic offset configuration 1 (`MAG_OFFSET_CONFIG_1`, 0x0A).
+    pub mag_offset_1: i8,
+    /// Volatile magnetic offset configuration 2 (`MAG_OFFSET_CONFIG_2`, 0x0B).
+    pub mag_offset_2: i8,
     /// Device variant.
     pub variant: DeviceVariant,
 }
@@ -434,6 +507,11 @@ impl Default for Config {
             temp_enabled: false,
             read_mode: I2cReadMode::Standard,
             crc_enabled: false,
+            mag_tempco: MagneticTempCoefficient::None,
+            gain_channel: GainChannel::None,
+            mag_gain_config: 0,
+            mag_offset_1: 0,
+            mag_offset_2: 0,
             variant: DeviceVariant::A1,
         }
     }
@@ -461,6 +539,11 @@ impl ConfigBuilder {
                 temp_enabled: false,
                 read_mode: I2cReadMode::Standard,
                 crc_enabled: false,
+                mag_tempco: MagneticTempCoefficient::None,
+                gain_channel: GainChannel::None,
+                mag_gain_config: 0,
+                mag_offset_1: 0,
+                mag_offset_2: 0,
                 variant: DeviceVariant::A1,
             },
         }
@@ -532,6 +615,36 @@ impl ConfigBuilder {
         self
     }
 
+    /// Set magnetic temperature compensation coefficient (`MAG_TEMPCO`).
+    pub const fn mag_tempco(mut self, tempco: MagneticTempCoefficient) -> Self {
+        self.config.mag_tempco = tempco;
+        self
+    }
+
+    /// Set magnetic gain channel selection (`MAG_GAIN_CH`).
+    pub const fn gain_channel(mut self, channel: GainChannel) -> Self {
+        self.config.gain_channel = channel;
+        self
+    }
+
+    /// Set volatile magnetic gain configuration (`MAG_GAIN_CONFIG`).
+    pub const fn mag_gain_config(mut self, gain: u8) -> Self {
+        self.config.mag_gain_config = gain;
+        self
+    }
+
+    /// Set volatile magnetic offset configuration 1 (`MAG_OFFSET_CONFIG_1`).
+    pub const fn mag_offset_1(mut self, offset: i8) -> Self {
+        self.config.mag_offset_1 = offset;
+        self
+    }
+
+    /// Set volatile magnetic offset configuration 2 (`MAG_OFFSET_CONFIG_2`).
+    pub const fn mag_offset_2(mut self, offset: i8) -> Self {
+        self.config.mag_offset_2 = offset;
+        self
+    }
+
     /// Set device variant.
     pub const fn variant(mut self, variant: DeviceVariant) -> Self {
         self.config.variant = variant;
@@ -541,5 +654,27 @@ impl ConfigBuilder {
     /// Build the validated configuration.
     pub fn build(self) -> Config {
         self.config
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gain_and_offset_float_helpers() {
+        assert_eq!(gain_config_from_factor(0.0), 0);
+        assert_eq!(gain_config_from_factor(1.0), 255);
+        assert_eq!(gain_config_from_factor(1.5), 255);
+        assert_eq!(gain_config_from_factor(-0.5), 0);
+        assert_eq!(gain_config_from_factor(f32::NAN), 0);
+        assert_eq!(gain_config_from_factor(0.5), 128);
+
+        assert_eq!(offset_config_from_mt(0.0, 80.0), 0);
+        assert_eq!(offset_config_from_mt(5.0, 80.0), 127);
+        assert_eq!(offset_config_from_mt(-5.0, 80.0), -128);
+        assert_eq!(offset_config_from_mt(2.5, 80.0), 64);
+        assert_eq!(offset_config_from_mt(1.0, 0.0), 0);
+        assert_eq!(offset_config_from_mt(f32::NAN, 80.0), 0);
     }
 }

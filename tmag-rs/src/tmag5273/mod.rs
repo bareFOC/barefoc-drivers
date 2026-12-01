@@ -157,4 +157,34 @@ impl<I2C> Tmag5273Builder<I2C> {
         self.config.crc_enabled = enabled;
         self
     }
+
+    /// Set magnetic temperature compensation coefficient (`MAG_TEMPCO`).
+    pub fn mag_tempco(mut self, tempco: MagneticTempCoefficient) -> Self {
+        self.config.mag_tempco = tempco;
+        self
+    }
+
+    /// Set magnetic gain channel selection (`MAG_GAIN_CH`).
+    pub fn gain_channel(mut self, channel: GainChannel) -> Self {
+        self.config.gain_channel = channel;
+        self
+    }
+
+    /// Set volatile magnetic gain configuration (`MAG_GAIN_CONFIG`).
+    pub fn mag_gain_config(mut self, gain: u8) -> Self {
+        self.config.mag_gain_config = gain;
+        self
+    }
+
+    /// Set volatile magnetic offset configuration 1 (`MAG_OFFSET_CONFIG_1`).
+    pub fn mag_offset_1(mut self, offset: i8) -> Self {
+        self.config.mag_offset_1 = offset;
+        self
+    }
+
+    /// Set volatile magnetic offset configuration 2 (`MAG_OFFSET_CONFIG_2`).
+    pub fn mag_offset_2(mut self, offset: i8) -> Self {
+        self.config.mag_offset_2 = offset;
+        self
+    }
 }

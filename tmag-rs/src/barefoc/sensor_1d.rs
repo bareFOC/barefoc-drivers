@@ -12,7 +12,9 @@ use embedded_hal::i2c::I2c;
 
 use crate::error::Error;
 use crate::tmag5273::Tmag5273;
-use crate::types::{ConversionAverage, PowerNoiseMode, Range};
+use crate::types::{
+    ConversionAverage, GainChannel, I2cReadMode, MagneticTempCoefficient, PowerNoiseMode, Range,
+};
 
 /// 1-DOF joint position sensor adapter implementing BareFOC [`Sensor`].
 pub struct Tmag5273Sensor<I2C> {
@@ -114,6 +116,12 @@ impl<I2C: I2c> SensorRuntimeConfig for Tmag5273Sensor<I2C> {
             },
             crc_enabled: cfg.crc_enabled,
             glitch_filter: cfg.glitch_filter,
+            tempco: cfg.mag_tempco as u8,
+            read_mode: cfg.read_mode as u8,
+            gain_channel: cfg.gain_channel as u8,
+            gain: cfg.mag_gain_config,
+            offset_1: cfg.mag_offset_1,
+            offset_2: cfg.mag_offset_2,
         }
     }
 
@@ -126,6 +134,12 @@ impl<I2C: I2c> SensorRuntimeConfig for Tmag5273Sensor<I2C> {
             1 => PowerNoiseMode::LowPower,
             _ => return Err(SensorConfigError::InvalidParameter),
         };
+        let tempco = MagneticTempCoefficient::try_from(cfg.tempco)
+            .map_err(|_| SensorConfigError::InvalidParameter)?;
+        let read_mode = I2cReadMode::try_from(cfg.read_mode)
+            .map_err(|_| SensorConfigError::InvalidParameter)?;
+        let gain_channel = GainChannel::try_from(cfg.gain_channel)
+            .map_err(|_| SensorConfigError::InvalidParameter)?;
 
         let mut driver = self
             .driver
@@ -138,6 +152,12 @@ impl<I2C: I2c> SensorRuntimeConfig for Tmag5273Sensor<I2C> {
         new_cfg.power_noise = power_noise;
         new_cfg.crc_enabled = cfg.crc_enabled;
         new_cfg.glitch_filter = cfg.glitch_filter;
+        new_cfg.mag_tempco = tempco;
+        new_cfg.read_mode = read_mode;
+        new_cfg.gain_channel = gain_channel;
+        new_cfg.mag_gain_config = cfg.gain;
+        new_cfg.mag_offset_1 = cfg.offset_1;
+        new_cfg.mag_offset_2 = cfg.offset_2;
 
         driver
             .reconfigure(new_cfg)
@@ -155,11 +175,14 @@ mod tests {
     fn tmag5273_sensor_runtime_config_roundtrip() {
         let addr = 0x35;
         let expectations = [
-            I2cTransaction::write(addr, vec![DEVICE_CONFIG_1, 0x8C]),
+            I2cTransaction::write(addr, vec![DEVICE_CONFIG_1, 0xAD]),
             I2cTransaction::write(addr, vec![DEVICE_CONFIG_2, 0x1A]),
             I2cTransaction::write(addr, vec![SENSOR_CONFIG_1, 0x70]),
-            I2cTransaction::write(addr, vec![SENSOR_CONFIG_2, 0x00]),
+            I2cTransaction::write(addr, vec![SENSOR_CONFIG_2, 0x10]),
             I2cTransaction::write(addr, vec![T_CONFIG, 0x00]),
+            I2cTransaction::write(addr, vec![MAG_GAIN_CONFIG, 0x80]),
+            I2cTransaction::write(addr, vec![MAG_OFFSET_CONFIG_1, 0xFB]),
+            I2cTransaction::write(addr, vec![MAG_OFFSET_CONFIG_2, 0x05]),
         ];
         let i2c = I2cMock::new(&expectations);
         let dev = Tmag5273::new_uninit(i2c, addr);
@@ -171,6 +194,12 @@ mod tests {
             power_mode: 0, // LowNoise
             crc_enabled: true,
             glitch_filter: true,
+            tempco: 1,       // NdBFe
+            read_mode: 1,    // OneByte16Bit
+            gain_channel: 1, // Channel1
+            gain: 0x80,
+            offset_1: -5,
+            offset_2: 5,
         };
         sensor.apply_sensor_config(new_cfg).unwrap();
         assert_eq!(sensor.sensor_config(), new_cfg);

@@ -45,12 +45,24 @@ impl<SPI: SpiDevice> SensorRuntimeConfig for Mt6701<SPI> {
             power_mode: 0,
             crc_enabled: true,
             glitch_filter: false,
+            ..SensorConfig::default()
         }
     }
 
     fn apply_sensor_config(&mut self, cfg: SensorConfig) -> Result<(), SensorConfigError> {
         // MT6701 SSI frames have fixed hardware CRC-6 and fixed range/averaging.
-        if cfg.range > 1 || cfg.averaging > 0 || cfg.power_mode > 1 || !cfg.crc_enabled {
+        if cfg.range > 1
+            || cfg.averaging > 0
+            || cfg.power_mode > 1
+            || !cfg.crc_enabled
+            || cfg.glitch_filter
+            || cfg.tempco != 0
+            || cfg.read_mode != 0
+            || cfg.gain_channel != 0
+            || cfg.gain != 0
+            || cfg.offset_1 != 0
+            || cfg.offset_2 != 0
+        {
             return Err(SensorConfigError::Unsupported);
         }
         Ok(())
@@ -91,6 +103,20 @@ mod tests {
         assert_eq!(
             sensor.apply_sensor_config(SensorConfig {
                 crc_enabled: false,
+                ..cfg
+            }),
+            Err(SensorConfigError::Unsupported)
+        );
+        assert_eq!(
+            sensor.apply_sensor_config(SensorConfig {
+                tempco: 1,
+                ..cfg
+            }),
+            Err(SensorConfigError::Unsupported)
+        );
+        assert_eq!(
+            sensor.apply_sensor_config(SensorConfig {
+                gain: 128,
                 ..cfg
             }),
             Err(SensorConfigError::Unsupported)

@@ -10,7 +10,9 @@
 
 use barefoc_core::common::time::Clock;
 use barefoc_core::math::_2PI;
-use barefoc_core::traits::sensor::{Sensor, SensorBase};
+use barefoc_core::traits::sensor::{
+    Sensor, SensorBase, SensorConfig, SensorConfigError, SensorRuntimeConfig,
+};
 use core::cell::RefCell;
 use embedded_hal::i2c::I2c;
 
@@ -204,6 +206,20 @@ impl<C: Clock, I2C: I2c> Sensor<C> for As5600<I2C> {
         match self.read_angle_counts() {
             Ok(raw) => (raw as f32) * (_2PI / AS5600_CPR),
             Err(_) => -1.0,
+        }
+    }
+}
+
+impl<I2C: I2c> SensorRuntimeConfig for As5600<I2C> {
+    fn sensor_config(&self) -> SensorConfig {
+        SensorConfig::default()
+    }
+
+    fn apply_sensor_config(&mut self, cfg: SensorConfig) -> Result<(), SensorConfigError> {
+        if cfg == self.sensor_config() {
+            Ok(())
+        } else {
+            Err(SensorConfigError::Unsupported)
         }
     }
 }

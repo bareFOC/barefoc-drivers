@@ -25,6 +25,26 @@ pub fn crc8(data: &[u8]) -> u8 {
     crc8_update(0xFF, data)
 }
 
+/// Verify 5-byte I2C read chunks (`[d0, d1, d2, d3, crc8]`) and unpack data bytes into `out`.
+///
+/// Per TI TMAG5273 Datasheet Section 6.5.1.3.6, when `CRC_EN = 1` the sensor appends
+/// one CRC-8 byte after every 4 data bytes. Returns `Err((expected_wire_crc, computed_crc))`
+/// on mismatch.
+pub(crate) fn verify_and_unpack_chunks(wire: &[u8], out: &mut [u8]) -> Result<(), (u8, u8)> {
+    let mut out_offset = 0;
+    for chunk in wire.chunks_exact(5) {
+        let computed = crc8(&chunk[..4]);
+        let rx_crc = chunk[4];
+        if rx_crc != computed {
+            return Err((rx_crc, computed));
+        }
+        let copy_len = (out.len() - out_offset).min(4);
+        out[out_offset..out_offset + copy_len].copy_from_slice(&chunk[..copy_len]);
+        out_offset += copy_len;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

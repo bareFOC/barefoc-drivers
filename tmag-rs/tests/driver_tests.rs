@@ -24,6 +24,9 @@ fn init_expectations(
         I2cTransaction::write(address, vec![SENSOR_CONFIG_1, 0x70]),
         I2cTransaction::write(address, vec![SENSOR_CONFIG_2, sc2]),
         I2cTransaction::write(address, vec![T_CONFIG, 0x00]),
+        I2cTransaction::write(address, vec![MAG_GAIN_CONFIG, 0x00]),
+        I2cTransaction::write(address, vec![MAG_OFFSET_CONFIG_1, 0x00]),
+        I2cTransaction::write(address, vec![MAG_OFFSET_CONFIG_2, 0x00]),
     ]
 }
 
@@ -259,8 +262,8 @@ fn test_read_magnetic_8bit_stream() {
 #[cfg(feature = "barefoc")]
 #[test]
 fn test_barefoc_sensor_1d() {
-    use ::barefoc::common::time::Clock;
-    use ::barefoc::traits::sensor::Sensor;
+    use ::barefoc_core::common::time::Clock;
+    use ::barefoc_core::traits::sensor::Sensor;
 
     struct TestClock(u32);
     impl Clock for TestClock {
@@ -296,8 +299,8 @@ fn test_barefoc_sensor_1d() {
 #[cfg(feature = "barefoc")]
 #[test]
 fn test_barefoc_sensor_2d() {
-    use ::barefoc::common::time::Clock;
-    use ::barefoc::kinematics::sensor::Sensor2D;
+    use ::barefoc_core::common::time::Clock;
+    use ::barefoc_core::kinematics::sensor::Sensor2D;
 
     struct TestClock(u32);
     impl Clock for TestClock {

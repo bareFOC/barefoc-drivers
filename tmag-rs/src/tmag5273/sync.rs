@@ -95,28 +95,22 @@ impl<I2C: I2c> Tmag5273<I2C> {
     /// Read multiple contiguous register bytes starting at `register`.
     ///
     /// In TMAG5273 standard 3-byte read mode with `CRC_EN = 1`, the sensor
-    /// appends the CRC-8 byte after 4 consecutive data bytes (`[d0, d1, d2, d3, crc]`),
+    /// appends one CRC-8 byte after every 4 consecutive data bytes (`[d0, d1, d2, d3, crc]`),
     /// computed over those 4 data bytes (`0x07` polynomial, init `0xFF`).
     #[inline]
     pub fn read_registers(&mut self, register: u8, buf: &mut [u8]) -> Result<(), Error<I2C::Error>> {
         if buf.is_empty() {
             return Ok(());
         }
-        if self.config.crc_enabled && buf.len() <= 4 {
-            let mut tmp = [0u8; 5];
+        if self.config.crc_enabled && buf.len() <= 32 {
+            let num_chunks = (buf.len() + 3) / 4;
+            let wire_len = num_chunks * 5;
+            let mut tmp = [0u8; 40];
             self.i2c
-                .write_read(self.address, &[register], &mut tmp)
+                .write_read(self.address, &[register], &mut tmp[..wire_len])
                 .map_err(Error::I2c)?;
-            let computed = crate::crc::crc8(&tmp[..4]);
-            let rx_crc = tmp[4];
-            if rx_crc != computed {
-                return Err(Error::CrcMismatch {
-                    expected: rx_crc,
-                    computed,
-                });
-            }
-            buf.copy_from_slice(&tmp[..buf.len()]);
-            Ok(())
+            crate::crc::verify_and_unpack_chunks(&tmp[..wire_len], buf)
+                .map_err(|(expected, computed)| Error::CrcMismatch { expected, computed })
         } else {
             self.i2c
                 .write_read(self.address, &[register], buf)
@@ -127,9 +121,24 @@ impl<I2C: I2c> Tmag5273<I2C> {
     /// Execute a 1-byte fast stream read directly without sending a register address byte.
     ///
     /// Unlocks 20 kSPS high-speed feedback in continuous conversion mode.
+    /// When `crc_enabled` is `true`, verifies CRC-8 after every 4 data bytes.
     #[inline]
     pub fn read_stream(&mut self, buf: &mut [u8]) -> Result<(), Error<I2C::Error>> {
-        self.i2c.read(self.address, buf).map_err(Error::I2c)
+        if buf.is_empty() {
+            return Ok(());
+        }
+        if self.config.crc_enabled && buf.len() <= 32 {
+            let num_chunks = (buf.len() + 3) / 4;
+            let wire_len = num_chunks * 5;
+            let mut tmp = [0u8; 40];
+            self.i2c
+                .read(self.address, &mut tmp[..wire_len])
+                .map_err(Error::I2c)?;
+            crate::crc::verify_and_unpack_chunks(&tmp[..wire_len], buf)
+                .map_err(|(expected, computed)| Error::CrcMismatch { expected, computed })
+        } else {
+            self.i2c.read(self.address, buf).map_err(Error::I2c)
+        }
     }
 
     /// Clear the latched Power-On-Reset (POR) flag in `CONV_STATUS` (0x18).
@@ -157,16 +166,32 @@ impl<I2C: I2c> Tmag5273<I2C> {
     }
 
     /// Read the hardware CORDIC angle from `ANGLE_RESULT_MSB` and `ANGLE_RESULT_LSB` (0x19..0x1A).
+    ///
+    /// Supports `I2cReadMode::Standard`, `I2cReadMode::OneByte16Bit`, and `I2cReadMode::OneByte8Bit`.
     pub fn read_angle(&mut self) -> Result<Angle, Error<I2C::Error>> {
         if self.config.angle_enabled == AngleEnable::None {
             return Err(Error::AngleNotEnabled);
         }
-        let mut buf = [0u8; 2];
-        self.read_registers(ANGLE_RESULT_MSB, &mut buf)?;
-        let raw = u16::from_be_bytes(buf);
+        let (raw, msb) = match self.read_mode {
+            I2cReadMode::Standard => {
+                let mut buf = [0u8; 2];
+                self.read_registers(ANGLE_RESULT_MSB, &mut buf)?;
+                (u16::from_be_bytes(buf), buf[0])
+            }
+            I2cReadMode::OneByte16Bit => {
+                let mut buf = [0u8; 2];
+                self.read_stream(&mut buf)?;
+                (u16::from_be_bytes(buf), buf[0])
+            }
+            I2cReadMode::OneByte8Bit => {
+                let mut buf = [0u8; 1];
+                self.read_stream(&mut buf)?;
+                ((buf[0] as u16) << 8, buf[0])
+            }
+        };
         Angle::from_raw(raw).ok_or(Error::InvalidRegisterValue {
             register: ANGLE_RESULT_MSB,
-            value: buf[0],
+            value: msb,
         })
     }
 
@@ -303,6 +328,40 @@ impl<I2C: I2c> Tmag5273<I2C> {
         Ok(())
     }
 
+    /// Update magnetic temperature compensation (`MAG_TEMPCO`) in `DEVICE_CONFIG_1` (0x00).
+    pub fn set_mag_tempco(
+        &mut self,
+        tempco: MagneticTempCoefficient,
+    ) -> Result<(), Error<I2C::Error>> {
+        let current = self.read_register(DEVICE_CONFIG_1)?;
+        let updated = insert(current, MAG_TEMPCO_MASK, MAG_TEMPCO_SHIFT, tempco as u8);
+        self.write_register(DEVICE_CONFIG_1, updated)?;
+        self.config.mag_tempco = tempco;
+        Ok(())
+    }
+
+    /// Update volatile gain channel (`SENSOR_CONFIG_2[5:4]`) and gain/offset calibration
+    /// registers (`0x09..=0x0B`).
+    pub fn set_gain_offset(
+        &mut self,
+        channel: GainChannel,
+        gain: u8,
+        offset_1: i8,
+        offset_2: i8,
+    ) -> Result<(), Error<I2C::Error>> {
+        let current = self.read_register(SENSOR_CONFIG_2)?;
+        let updated = insert(current, MAG_GAIN_CH_MASK, MAG_GAIN_CH_SHIFT, channel as u8);
+        self.write_register(SENSOR_CONFIG_2, updated)?;
+        self.write_register(MAG_GAIN_CONFIG, gain)?;
+        self.write_register(MAG_OFFSET_CONFIG_1, offset_1 as u8)?;
+        self.write_register(MAG_OFFSET_CONFIG_2, offset_2 as u8)?;
+        self.config.gain_channel = channel;
+        self.config.mag_gain_config = gain;
+        self.config.mag_offset_1 = offset_1;
+        self.config.mag_offset_2 = offset_2;
+        Ok(())
+    }
+
     /// Reconfigure all device configuration registers in-place without dropping the I2C peripheral.
     pub fn reconfigure(&mut self, cfg: Config) -> Result<(), Error<I2C::Error>> {
         // DEVICE_CONFIG_1
@@ -310,6 +369,7 @@ impl<I2C: I2c> Tmag5273<I2C> {
         if cfg.crc_enabled {
             dc1 |= CRC_EN_MASK;
         }
+        dc1 = insert(dc1, MAG_TEMPCO_MASK, MAG_TEMPCO_SHIFT, cfg.mag_tempco as u8);
         dc1 = insert(dc1, CONV_AVG_MASK, CONV_AVG_SHIFT, cfg.averaging as u8);
         dc1 = insert(dc1, I2C_RD_MASK, I2C_RD_SHIFT, cfg.read_mode as u8);
         self.write_register(DEVICE_CONFIG_1, dc1)?;
@@ -337,6 +397,7 @@ impl<I2C: I2c> Tmag5273<I2C> {
 
         // SENSOR_CONFIG_2
         let mut sc2 = 0u8;
+        sc2 = insert(sc2, MAG_GAIN_CH_MASK, MAG_GAIN_CH_SHIFT, cfg.gain_channel as u8);
         sc2 = insert(sc2, ANGLE_EN_MASK, ANGLE_EN_SHIFT, cfg.angle_enabled as u8);
         sc2 = insert(sc2, X_Y_RANGE_MASK, X_Y_RANGE_SHIFT, cfg.xy_range as u8);
         sc2 = insert(sc2, Z_RANGE_MASK, Z_RANGE_SHIFT, cfg.z_range as u8);
@@ -345,6 +406,11 @@ impl<I2C: I2c> Tmag5273<I2C> {
         // T_CONFIG
         let tc = if cfg.temp_enabled { T_CH_EN_MASK } else { 0 };
         self.write_register(T_CONFIG, tc)?;
+
+        // Volatile gain & offset calibration (0x09..=0x0B)
+        self.write_register(MAG_GAIN_CONFIG, cfg.mag_gain_config)?;
+        self.write_register(MAG_OFFSET_CONFIG_1, cfg.mag_offset_1 as u8)?;
+        self.write_register(MAG_OFFSET_CONFIG_2, cfg.mag_offset_2 as u8)?;
 
         self.config = cfg;
         self.read_mode = cfg.read_mode;
@@ -400,14 +466,22 @@ mod tests {
             operating_mode: OperatingMode::ContinuousMeasure,
             channels: MagneticChannel::XYZ,
             angle_enabled: AngleEnable::XY,
+            mag_tempco: MagneticTempCoefficient::NdBFe,
+            gain_channel: GainChannel::Channel2,
+            mag_gain_config: 0xAA,
+            mag_offset_1: -10,
+            mag_offset_2: 12,
             ..Config::default()
         };
         let expectations = [
-            I2cTransaction::write(addr, vec![DEVICE_CONFIG_1, 0x88]),
+            I2cTransaction::write(addr, vec![DEVICE_CONFIG_1, 0xA8]),
             I2cTransaction::write(addr, vec![DEVICE_CONFIG_2, 0x1A]),
             I2cTransaction::write(addr, vec![SENSOR_CONFIG_1, 0x70]),
-            I2cTransaction::write(addr, vec![SENSOR_CONFIG_2, 0x04]),
+            I2cTransaction::write(addr, vec![SENSOR_CONFIG_2, 0x24]),
             I2cTransaction::write(addr, vec![T_CONFIG, 0x00]),
+            I2cTransaction::write(addr, vec![MAG_GAIN_CONFIG, 0xAA]),
+            I2cTransaction::write(addr, vec![MAG_OFFSET_CONFIG_1, 0xF6]),
+            I2cTransaction::write(addr, vec![MAG_OFFSET_CONFIG_2, 0x0C]),
         ];
         let i2c = I2cMock::new(&expectations);
         let mut dev = Tmag5273::new_uninit(i2c, addr);
@@ -417,6 +491,11 @@ mod tests {
         assert_eq!(dev.config().averaging, ConversionAverage::Avg4x);
         assert!(dev.config().crc_enabled);
         assert!(dev.config().glitch_filter);
+        assert_eq!(dev.config().mag_tempco, MagneticTempCoefficient::NdBFe);
+        assert_eq!(dev.config().gain_channel, GainChannel::Channel2);
+        assert_eq!(dev.config().mag_gain_config, 0xAA);
+        assert_eq!(dev.config().mag_offset_1, -10);
+        assert_eq!(dev.config().mag_offset_2, 12);
 
         dev.into_inner().done();
     }
@@ -534,6 +613,110 @@ mod tests {
         assert!(!dev.config().crc_enabled);
 
         assert_eq!(dev.read_register(DEVICE_CONFIG_1).unwrap(), 0x0C);
+
+        dev.into_inner().done();
+    }
+
+    #[test]
+    fn six_byte_magnetic_read_verifies_crc8_chunks() {
+        let addr = 0x35;
+        let c0 = crate::crc::crc8(&[0x40, 0x00, 0x00, 0x00]);
+        let c1 = crate::crc::crc8(&[0x40, 0x00, 0x00, 0x00]);
+        let bad_c1 = c1 ^ 0x01;
+
+        let expectations = [
+            I2cTransaction::write_read(
+                addr,
+                vec![X_MSB_RESULT],
+                vec![0x40, 0x00, 0x00, 0x00, c0, 0x40, 0x00, 0x00, 0x00, c1],
+            ),
+            I2cTransaction::write_read(
+                addr,
+                vec![X_MSB_RESULT],
+                vec![0x40, 0x00, 0x00, 0x00, c0, 0x40, 0x00, 0x00, 0x00, bad_c1],
+            ),
+        ];
+        let i2c = I2cMock::new(&expectations);
+        let mut dev = Tmag5273::new_uninit(i2c, addr);
+        dev.config.crc_enabled = true;
+
+        let mag = dev.read_magnetic().unwrap();
+        assert!((mag.x - 40.0).abs() < 1e-3);
+        assert!((mag.z - 40.0).abs() < 1e-3);
+
+        assert_eq!(
+            dev.read_magnetic(),
+            Err(Error::CrcMismatch {
+                expected: bad_c1,
+                computed: c1,
+            })
+        );
+
+        dev.into_inner().done();
+    }
+
+    #[test]
+    fn short_frame_read_angle_and_stream_crc8() {
+        let addr = 0x35;
+        // 180.0 deg -> 0x0B40
+        let c_16 = crate::crc::crc8(&[0x0B, 0x40, 0x00, 0x00]);
+        // 8-bit MSB 0x0B -> (0x0B << 8) = 0x0B00 = 176.0 deg
+        let c_8 = crate::crc::crc8(&[0x0B, 0x00, 0x00, 0x00]);
+        let bad_c8 = c_8 ^ 0x55;
+
+        let expectations = [
+            I2cTransaction::read(addr, vec![0x0B, 0x40, 0x00, 0x00, c_16]),
+            I2cTransaction::read(addr, vec![0x0B, 0x00, 0x00, 0x00, c_8]),
+            I2cTransaction::read(addr, vec![0x0B, 0x00, 0x00, 0x00, bad_c8]),
+        ];
+        let i2c = I2cMock::new(&expectations);
+        let mut dev = Tmag5273::new_uninit(i2c, addr);
+        dev.config.crc_enabled = true;
+        dev.config.angle_enabled = AngleEnable::XY;
+        dev.read_mode = I2cReadMode::OneByte16Bit;
+
+        let a16 = dev.read_angle().unwrap();
+        assert!((a16.degrees() - 180.0).abs() < 0.1);
+
+        dev.read_mode = I2cReadMode::OneByte8Bit;
+        let a8 = dev.read_angle().unwrap();
+        assert!((a8.degrees() - 176.0).abs() < 0.1);
+
+        assert_eq!(
+            dev.read_angle(),
+            Err(Error::CrcMismatch {
+                expected: bad_c8,
+                computed: c_8,
+            })
+        );
+
+        dev.into_inner().done();
+    }
+
+    #[test]
+    fn live_tempco_and_gain_offset_setters() {
+        let addr = 0x35;
+        let expectations = [
+            I2cTransaction::write_read(addr, vec![DEVICE_CONFIG_1], vec![0x00]),
+            I2cTransaction::write(addr, vec![DEVICE_CONFIG_1, 0x20]),
+            I2cTransaction::write_read(addr, vec![SENSOR_CONFIG_2], vec![0x04]),
+            I2cTransaction::write(addr, vec![SENSOR_CONFIG_2, 0x14]),
+            I2cTransaction::write(addr, vec![MAG_GAIN_CONFIG, 0xC0]),
+            I2cTransaction::write(addr, vec![MAG_OFFSET_CONFIG_1, 0xFC]),
+            I2cTransaction::write(addr, vec![MAG_OFFSET_CONFIG_2, 0x04]),
+        ];
+        let i2c = I2cMock::new(&expectations);
+        let mut dev = Tmag5273::new_uninit(i2c, addr);
+
+        dev.set_mag_tempco(MagneticTempCoefficient::NdBFe).unwrap();
+        assert_eq!(dev.config().mag_tempco, MagneticTempCoefficient::NdBFe);
+
+        dev.set_gain_offset(GainChannel::Channel1, 0xC0, -4, 4)
+            .unwrap();
+        assert_eq!(dev.config().gain_channel, GainChannel::Channel1);
+        assert_eq!(dev.config().mag_gain_config, 0xC0);
+        assert_eq!(dev.config().mag_offset_1, -4);
+        assert_eq!(dev.config().mag_offset_2, 4);
 
         dev.into_inner().done();
     }

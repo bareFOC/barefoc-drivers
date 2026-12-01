@@ -314,6 +314,18 @@ pub enum RegisterId {
     SensorCrcEnable = 0xB8,
     /// Sensor health/fault status (`SensorStatus as u8`) - RO (1 byte).
     SensorFaultStatus = 0xB9,
+    /// Sensor magnetic temperature compensation (`0=None, 1=NdBFe, 2=Ceramic`) - R/W (1 byte).
+    SensorTempco = 0xBA,
+    /// Sensor I2C read mode (`0=Standard, 1=OneByte16Bit, 2=OneByte8Bit`) - R/W (1 byte).
+    SensorReadMode = 0xBB,
+    /// Sensor volatile gain channel (`0=None, 1=Ch1, 2=Ch2`) - R/W (1 byte).
+    SensorGainChannel = 0xBC,
+    /// Sensor volatile gain register (`0..=255`) - R/W (1 byte).
+    SensorGain = 0xBD,
+    /// Sensor volatile offset 1 (`i8` as `u8`) - R/W (1 byte).
+    SensorOffset1 = 0xBE,
+    /// Sensor volatile offset 2 (`i8` as `u8`) - R/W (1 byte).
+    SensorOffset2 = 0xBF,
 }
 
 impl TryFrom<u8> for RegisterId {
@@ -454,6 +466,12 @@ impl TryFrom<u8> for RegisterId {
             0xB7 => Ok(RegisterId::SensorAveraging),
             0xB8 => Ok(RegisterId::SensorCrcEnable),
             0xB9 => Ok(RegisterId::SensorFaultStatus),
+            0xBA => Ok(RegisterId::SensorTempco),
+            0xBB => Ok(RegisterId::SensorReadMode),
+            0xBC => Ok(RegisterId::SensorGainChannel),
+            0xBD => Ok(RegisterId::SensorGain),
+            0xBE => Ok(RegisterId::SensorOffset1),
+            0xBF => Ok(RegisterId::SensorOffset2),
             other => Err(RegisterError::UnknownRegister(other)),
         }
     }
@@ -543,7 +561,13 @@ impl RegisterId {
             | RegisterId::SensorRange
             | RegisterId::SensorAveraging
             | RegisterId::SensorCrcEnable
-            | RegisterId::SensorFaultStatus => 1,
+            | RegisterId::SensorFaultStatus
+            | RegisterId::SensorTempco
+            | RegisterId::SensorReadMode
+            | RegisterId::SensorGainChannel
+            | RegisterId::SensorGain
+            | RegisterId::SensorOffset1
+            | RegisterId::SensorOffset2 => 1,
 
             RegisterId::LutPoints | RegisterId::LutPointIndex | RegisterId::HardwareErrorStatus => 2,
 
@@ -558,7 +582,7 @@ impl RegisterId {
         }
     }
 
-    pub const ALL: [RegisterId; 133] = [
+    pub const ALL: [RegisterId; 139] = [
         RegisterId::Status,
         RegisterId::Target,
         RegisterId::EnableAll,
@@ -692,14 +716,20 @@ impl RegisterId {
         RegisterId::SensorAveraging,
         RegisterId::SensorCrcEnable,
         RegisterId::SensorFaultStatus,
+        RegisterId::SensorTempco,
+        RegisterId::SensorReadMode,
+        RegisterId::SensorGainChannel,
+        RegisterId::SensorGain,
+        RegisterId::SensorOffset1,
+        RegisterId::SensorOffset2,
     ];
 
     /// Precomputed 4-byte-aligned, non-overlapping byte offsets for [`RegisterId::ALL`].
-    pub const ALIGNED_OFFSETS: [u16; 133] = {
-        let mut offsets = [0u16; 133];
+    pub const ALIGNED_OFFSETS: [u16; 139] = {
+        let mut offsets = [0u16; 139];
         let mut cursor = 0usize;
         let mut i = 0usize;
-        while i < 133 {
+        while i < 139 {
             offsets[i] = cursor as u16;
             let size = Self::ALL[i].expected_size();
             let stride = (size + 3) & !3;
@@ -711,7 +741,7 @@ impl RegisterId {
 
     /// Total byte span occupied by all registers in [`RegisterId::ALL`], 4-byte aligned.
     pub const ALIGNED_SPAN: u16 = {
-        let last_idx = 132usize;
+        let last_idx = 138usize;
         let last_off = Self::ALIGNED_OFFSETS[last_idx] as usize;
         let last_stride = (Self::ALL[last_idx].expected_size() + 3) & !3;
         (last_off + last_stride) as u16
@@ -721,7 +751,7 @@ impl RegisterId {
     /// in a MultiBus [`RegMap`](crate::comms::registers).
     pub const fn aligned_offset(self) -> u16 {
         let mut i = 0usize;
-        while i < 133 {
+        while i < 139 {
             if Self::ALL[i] as u8 == self as u8 {
                 return Self::ALIGNED_OFFSETS[i];
             }
@@ -733,7 +763,7 @@ impl RegisterId {
     /// Resolve a 4-byte-aligned byte offset back to its [`RegisterId`].
     pub const fn from_aligned_offset(offset: u16) -> Option<Self> {
         let mut i = 0usize;
-        while i < 133 {
+        while i < Self::ALL.len() {
             if Self::ALIGNED_OFFSETS[i] == offset {
                 return Some(Self::ALL[i]);
             }
@@ -867,7 +897,13 @@ impl RegisterValue {
             | RegisterId::SensorRange
             | RegisterId::SensorAveraging
             | RegisterId::SensorCrcEnable
-            | RegisterId::SensorFaultStatus => Ok(RegisterValue::U8(buf[0])),
+            | RegisterId::SensorFaultStatus
+            | RegisterId::SensorTempco
+            | RegisterId::SensorReadMode
+            | RegisterId::SensorGainChannel
+            | RegisterId::SensorGain
+            | RegisterId::SensorOffset1
+            | RegisterId::SensorOffset2 => Ok(RegisterValue::U8(buf[0])),
 
             RegisterId::LutPoints | RegisterId::LutPointIndex | RegisterId::HardwareErrorStatus => {
                 let val = u16::from_le_bytes(buf[0..2].try_into().unwrap());
@@ -989,7 +1025,7 @@ mod tests {
         assert_eq!(RegisterId::MotorSelect.expected_size(), 1);
 
         // Verify ALL covers all declared variants
-        assert_eq!(RegisterId::ALL.len(), 133);
+        assert_eq!(RegisterId::ALL.len(), 139);
         for id in RegisterId::ALL {
             assert_eq!(RegisterId::try_from(id as u8), Ok(id));
         }
@@ -1010,6 +1046,12 @@ mod tests {
         assert_eq!(RegisterId::SensorAveraging.expected_size(), 1);
         assert_eq!(RegisterId::SensorCrcEnable.expected_size(), 1);
         assert_eq!(RegisterId::SensorFaultStatus.expected_size(), 1);
+        assert_eq!(RegisterId::SensorTempco.expected_size(), 1);
+        assert_eq!(RegisterId::SensorReadMode.expected_size(), 1);
+        assert_eq!(RegisterId::SensorGainChannel.expected_size(), 1);
+        assert_eq!(RegisterId::SensorGain.expected_size(), 1);
+        assert_eq!(RegisterId::SensorOffset1.expected_size(), 1);
+        assert_eq!(RegisterId::SensorOffset2.expected_size(), 1);
     }
 
     #[test]

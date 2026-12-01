@@ -12,8 +12,8 @@ use crate::types::DeviceVariant;
 /// Standard factory candidate I2C addresses for TMAG5273 (A1..D2).
 pub const CANDIDATE_ADDRESSES: [u8; 4] = [0x35, 0x22, 0x78, 0x44];
 
-/// Standard probing bus frequencies in Hz (20 kHz, 50 kHz, 100 kHz).
-pub const CANDIDATE_FREQUENCIES_HZ: [u32; 3] = [20_000, 50_000, 100_000];
+/// Standard probing bus frequencies in Hz (100 kHz, 500 kHz, 1 MHz).
+pub const CANDIDATE_FREQUENCIES_HZ: [u32; 3] = [100_000, 500_000, 1_000_000];
 
 /// Expected Texas Instruments 16-bit manufacturer ID in little-endian (`0x5449` = 'TI').
 pub const TI_MANUFACTURER_ID: u16 = 0x5449;
@@ -197,6 +197,6 @@ mod tests {
 
         assert_eq!(addr, 0x22);
         assert_eq!(variant, DeviceVariant::B1);
-        assert_eq!(freqs_tried[0], 20_000);
+        assert_eq!(freqs_tried, [100_000, 0, 0]);
     }
 }

@@ -11,7 +11,9 @@
 
 use barefoc_core::common::time::Clock;
 use barefoc_core::math::_2PI;
-use barefoc_core::traits::sensor::{Sensor, SensorBase};
+use barefoc_core::traits::sensor::{
+    Sensor, SensorBase, SensorConfig, SensorConfigError, SensorRuntimeConfig,
+};
 use core::cell::RefCell;
 use embedded_hal::spi::SpiDevice;
 
@@ -250,6 +252,20 @@ impl<C: Clock, SPI: SpiDevice> Sensor<C> for As5047p<SPI> {
         match self.read_angle_raw() {
             Ok(raw) => (raw as f32) * (_2PI / AS5047P_CPR),
             Err(_) => -1.0,
+        }
+    }
+}
+
+impl<SPI: SpiDevice> SensorRuntimeConfig for As5047p<SPI> {
+    fn sensor_config(&self) -> SensorConfig {
+        SensorConfig::default()
+    }
+
+    fn apply_sensor_config(&mut self, cfg: SensorConfig) -> Result<(), SensorConfigError> {
+        if cfg == self.sensor_config() {
+            Ok(())
+        } else {
+            Err(SensorConfigError::Unsupported)
         }
     }
 }
