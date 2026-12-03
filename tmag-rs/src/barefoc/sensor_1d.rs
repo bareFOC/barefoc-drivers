@@ -11,6 +11,7 @@ use core::cell::{Cell, RefCell};
 use embedded_hal::i2c::I2c;
 
 use crate::error::Error;
+use crate::magnetic::MagneticField3D;
 use crate::tmag5273::Tmag5273;
 use crate::types::{
     ConversionAverage, GainChannel, I2cReadMode, MagneticTempCoefficient, PowerNoiseMode, Range,
@@ -23,6 +24,7 @@ pub struct Tmag5273Sensor<I2C> {
     base: SensorBase,
     last_status: Cell<SensorStatus>,
     last_angle: Cell<f32>,
+    last_mag: Cell<MagneticField3D>,
     consecutive_errors: Cell<u8>,
 }
 
@@ -36,6 +38,7 @@ impl<I2C> Tmag5273Sensor<I2C> {
             base: SensorBase::new(),
             last_status: Cell::new(SensorStatus::Ok),
             last_angle: Cell::new(0.0),
+            last_mag: Cell::new(MagneticField3D::default()),
             consecutive_errors: Cell::new(0),
         }
     }
@@ -43,6 +46,25 @@ impl<I2C> Tmag5273Sensor<I2C> {
     /// Return the number of consecutive read errors since the last valid sample.
     pub fn consecutive_errors(&self) -> u8 {
         self.consecutive_errors.get()
+    }
+
+    /// Return the most recently cached 3D magnetic field vector (mT).
+    pub fn last_magnetic(&self) -> MagneticField3D {
+        self.last_mag.get()
+    }
+}
+
+impl<I2C: I2c> Tmag5273Sensor<I2C> {
+    /// Read the 6-byte `(X, Y, Z)` magnetic flux burst (`0x12..0x17`) and cache it.
+    pub fn read_magnetic_cached(&self) -> Option<MagneticField3D> {
+        let mut driver = self.driver.try_borrow_mut().ok()?;
+        match driver.read_magnetic() {
+            Ok(mag) => {
+                self.last_mag.set(mag);
+                Some(mag)
+            }
+            Err(_) => None,
+        }
     }
 }
 

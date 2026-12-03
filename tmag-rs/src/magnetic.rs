@@ -17,6 +17,9 @@ pub struct MagneticField3D {
 }
 
 impl MagneticField3D {
+    /// Default minimum flux magnitude (mT) below which 2-DOF `atan2f` angle derivation is guarded.
+    pub const DEFAULT_MIN_MAGNITUDE_MT: f32 = 1.0;
+
     /// Full-scale count for 16-bit ADC: $2^{15} = 32768$.
     const ADC_16BIT_FULL_SCALE: f32 = 32768.0;
     /// Full-scale count for 8-bit MSB ADC: $2^7 = 128$.
@@ -75,6 +78,20 @@ impl MagneticField3D {
     #[inline]
     pub fn plane_angles(&self) -> [f32; 2] {
         [libm::atan2f(self.x, self.z), libm::atan2f(self.y, self.z)]
+    }
+
+    /// Compute 2-DOF plane angles $[\alpha, \beta]$ guarded by a minimum $\|\mathbf{B}\|$ threshold.
+    ///
+    /// Returns `None` when $\|\mathbf{B}\| < \text{min\_magnitude\_mt}$ or non-finite, preventing
+    /// random `atan2f` jumps when a magnet is missing or too weak.
+    #[inline]
+    pub fn plane_angles_guarded(&self, min_magnitude_mt: f32) -> Option<[f32; 2]> {
+        let norm = self.magnitude();
+        if !norm.is_finite() || norm < min_magnitude_mt {
+            None
+        } else {
+            Some(self.plane_angles())
+        }
     }
 
     /// Projected angle on the XY plane: $\theta_{xy} = \text{atan2}(B_y, B_x)$.
@@ -137,5 +154,21 @@ mod tests {
         let [alpha2, beta2] = field2.plane_angles();
         assert!((alpha2 - 0.0).abs() < 1e-5);
         assert!((beta2 - core::f32::consts::FRAC_PI_4).abs() < 1e-5);
+    }
+
+    #[test]
+    fn test_plane_angles_guarded() {
+        let weak = MagneticField3D::new(0.1, 0.2, 0.3);
+        assert!(weak
+            .plane_angles_guarded(MagneticField3D::DEFAULT_MIN_MAGNITUDE_MT)
+            .is_none());
+
+        let nan_field = MagneticField3D::new(f32::NAN, 10.0, 10.0);
+        assert!(nan_field.plane_angles_guarded(1.0).is_none());
+
+        let strong = MagneticField3D::new(10.0, 0.0, 10.0);
+        let [alpha, beta] = strong.plane_angles_guarded(1.0).unwrap();
+        assert!((alpha - core::f32::consts::FRAC_PI_4).abs() < 1e-5);
+        assert!(beta.abs() < 1e-6);
     }
 }

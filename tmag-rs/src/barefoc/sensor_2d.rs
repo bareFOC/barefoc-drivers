@@ -7,6 +7,7 @@ use barefoc_core::common::time::Clock;
 use barefoc_core::kinematics::sensor::Sensor2D;
 use embedded_hal::i2c::I2c;
 
+use crate::magnetic::MagneticField3D;
 use crate::tmag5273::Tmag5273;
 
 /// 2-DOF coupled differential joint sensor adapter implementing BareFOC [`Sensor2D`].
@@ -17,8 +18,11 @@ pub struct Tmag5273Sensor2D<I2C> {
     velocities: [f32; 2],
     prev_angles: [f32; 2],
     prev_ts_us: u32,
+    last_mag: MagneticField3D,
     /// Minimum elapsed time between velocity updates in seconds (default 100 µs).
     pub min_elapsed_time: f32,
+    /// Minimum magnetic flux magnitude (mT) required to update `atan2f` angles (default `1.0` mT).
+    pub min_magnitude_mt: f32,
 }
 
 impl<I2C> Tmag5273Sensor2D<I2C> {
@@ -30,8 +34,16 @@ impl<I2C> Tmag5273Sensor2D<I2C> {
             velocities: [0.0, 0.0],
             prev_angles: [0.0, 0.0],
             prev_ts_us: 0,
+            last_mag: MagneticField3D::default(),
             min_elapsed_time: 0.000_100,
+            min_magnitude_mt: MagneticField3D::DEFAULT_MIN_MAGNITUDE_MT,
         }
+    }
+
+    /// Return the latest 3D magnetic flux density vector (mT).
+    #[inline]
+    pub fn last_magnetic(&self) -> MagneticField3D {
+        self.last_mag
     }
 
     /// Return latest 2D angles $[\alpha, \beta]$ in radians without trait turbofish.
@@ -51,7 +63,11 @@ impl<I2C: I2c, C: Clock> Sensor2D<C> for Tmag5273Sensor2D<I2C> {
     fn update_2d(&mut self, clock: &C) {
         let now = clock.now_us();
         if let Ok(mag) = self.driver.read_magnetic() {
-            let [alpha, beta] = mag.plane_angles();
+            self.last_mag = mag;
+            let Some([alpha, beta]) = mag.plane_angles_guarded(self.min_magnitude_mt) else {
+                self.velocities = [0.0, 0.0];
+                return;
+            };
             self.angles = [alpha, beta];
 
             if self.prev_ts_us == 0 {

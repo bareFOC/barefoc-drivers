@@ -378,6 +378,28 @@ pub enum RegisterId {
     BoundaryRayRadius = 0xD8,
     /// 2-DOF calibration current ray / progress (`0..100`) - RO (1 byte).
     Calib2DRayProgress = 0xD9,
+    /// Unified sensor passthrough bus (`0 = I2C`, `1 = SPI/SSI`, `2 = UART`) - R/W (1 byte).
+    SensorProxyBus = 0xDA,
+    /// Unified sensor passthrough target (7-bit I2C addr, SPI CS slot `0..3`, or UART channel) - R/W (1 byte).
+    SensorProxyTarget = 0xDB,
+    /// Unified sensor passthrough TX byte length (`0..=16`) - R/W (1 byte).
+    SensorProxyTxLen = 0xDC,
+    /// Unified sensor passthrough RX byte length (`0..=16`) - R/W (1 byte).
+    SensorProxyRxLen = 0xDD,
+    /// Unified sensor passthrough shared TX/RX 16-byte buffer - R/W (16 bytes).
+    SensorProxyData = 0xDE,
+    /// Unified sensor passthrough command (`1 = transfer`, `2 = write`, `3 = read`, self-clears) - R/W (1 byte).
+    SensorProxyCmd = 0xDF,
+    /// Unified sensor passthrough status (`0 = ok`, `1 = busy`, `2 = bus_err`, `3 = unsupported_bus`, `4 = motors_armed`) - RO (1 byte).
+    SensorProxyStatus = 0xE0,
+    /// Active TMAG5273 magnetic flux X-axis (mT) - RO (float, 4 bytes).
+    SensorMagX = 0xE1,
+    /// Active TMAG5273 magnetic flux Y-axis (mT) - RO (float, 4 bytes).
+    SensorMagY = 0xE2,
+    /// Active TMAG5273 magnetic flux Z-axis (mT) - RO (float, 4 bytes).
+    SensorMagZ = 0xE3,
+    /// Active TMAG5273 magnetic flux norm `sqrt(x^2 + y^2 + z^2)` (mT) - RO (float, 4 bytes).
+    SensorMagNorm = 0xE4,
 }
 
 impl TryFrom<u8> for RegisterId {
@@ -550,6 +572,17 @@ impl TryFrom<u8> for RegisterId {
             0xD7 => Ok(RegisterId::BoundaryRayIndex),
             0xD8 => Ok(RegisterId::BoundaryRayRadius),
             0xD9 => Ok(RegisterId::Calib2DRayProgress),
+            0xDA => Ok(RegisterId::SensorProxyBus),
+            0xDB => Ok(RegisterId::SensorProxyTarget),
+            0xDC => Ok(RegisterId::SensorProxyTxLen),
+            0xDD => Ok(RegisterId::SensorProxyRxLen),
+            0xDE => Ok(RegisterId::SensorProxyData),
+            0xDF => Ok(RegisterId::SensorProxyCmd),
+            0xE0 => Ok(RegisterId::SensorProxyStatus),
+            0xE1 => Ok(RegisterId::SensorMagX),
+            0xE2 => Ok(RegisterId::SensorMagY),
+            0xE3 => Ok(RegisterId::SensorMagZ),
+            0xE4 => Ok(RegisterId::SensorMagNorm),
             other => Err(RegisterError::UnknownRegister(other)),
         }
     }
@@ -601,7 +634,12 @@ impl RegisterId {
             | RegisterId::Sensor1SupportedMask
             | RegisterId::Sensor2SupportedMask
             | RegisterId::Sensor3SupportedMask
-            | RegisterId::Calib2DRayProgress => AccessMode::ReadOnly,
+            | RegisterId::Calib2DRayProgress
+            | RegisterId::SensorProxyStatus
+            | RegisterId::SensorMagX
+            | RegisterId::SensorMagY
+            | RegisterId::SensorMagZ
+            | RegisterId::SensorMagNorm => AccessMode::ReadOnly,
 
             RegisterId::EnableAll | RegisterId::DriverEnable => AccessMode::WriteOnly,
 
@@ -669,7 +707,15 @@ impl RegisterId {
             | RegisterId::BoundaryEnabled
             | RegisterId::HomingMode
             | RegisterId::BoundaryRayIndex
-            | RegisterId::Calib2DRayProgress => 1,
+            | RegisterId::Calib2DRayProgress
+            | RegisterId::SensorProxyBus
+            | RegisterId::SensorProxyTarget
+            | RegisterId::SensorProxyTxLen
+            | RegisterId::SensorProxyRxLen
+            | RegisterId::SensorProxyCmd
+            | RegisterId::SensorProxyStatus => 1,
+
+            RegisterId::SensorProxyData => 16,
 
             RegisterId::LutPoints
             | RegisterId::LutPointIndex
@@ -690,7 +736,7 @@ impl RegisterId {
         }
     }
 
-    pub const ALL: [RegisterId; 165] = [
+    pub const ALL: [RegisterId; 176] = [
         RegisterId::Status,
         RegisterId::Target,
         RegisterId::EnableAll,
@@ -856,11 +902,22 @@ impl RegisterId {
         RegisterId::BoundaryRayIndex,
         RegisterId::BoundaryRayRadius,
         RegisterId::Calib2DRayProgress,
+        RegisterId::SensorProxyBus,
+        RegisterId::SensorProxyTarget,
+        RegisterId::SensorProxyTxLen,
+        RegisterId::SensorProxyRxLen,
+        RegisterId::SensorProxyData,
+        RegisterId::SensorProxyCmd,
+        RegisterId::SensorProxyStatus,
+        RegisterId::SensorMagX,
+        RegisterId::SensorMagY,
+        RegisterId::SensorMagZ,
+        RegisterId::SensorMagNorm,
     ];
 
     /// Precomputed 4-byte-aligned, non-overlapping byte offsets for [`RegisterId::ALL`].
-    pub const ALIGNED_OFFSETS: [u16; 165] = {
-        let mut offsets = [0u16; 165];
+    pub const ALIGNED_OFFSETS: [u16; 176] = {
+        let mut offsets = [0u16; 176];
         let mut cursor = 0usize;
         let mut i = 0usize;
         while i < Self::ALL.len() {
@@ -931,6 +988,8 @@ pub enum RegisterValue {
     Float3([f32; 3]),
     /// Three per-phase drive states.
     PhaseState([PhaseState; 3]),
+    /// Fixed 16-byte buffer (used by `SensorProxyData`).
+    Bytes16([u8; 16]),
 }
 
 impl RegisterValue {
@@ -943,6 +1002,7 @@ impl RegisterValue {
             RegisterValue::U32(_) | RegisterValue::I32(_) | RegisterValue::Float(_) => 4,
             RegisterValue::Position { .. } => 8,
             RegisterValue::Float3(_) => 12,
+            RegisterValue::Bytes16(_) => 16,
         }
     }
 
@@ -988,6 +1048,9 @@ impl RegisterValue {
                 buf[0] = states[0] as u8;
                 buf[1] = states[1] as u8;
                 buf[2] = states[2] as u8;
+            }
+            RegisterValue::Bytes16(data) => {
+                buf[..16].copy_from_slice(data);
             }
         }
 
@@ -1051,7 +1114,19 @@ impl RegisterValue {
             | RegisterId::BoundaryEnabled
             | RegisterId::HomingMode
             | RegisterId::BoundaryRayIndex
-            | RegisterId::Calib2DRayProgress => Ok(RegisterValue::U8(buf[0])),
+            | RegisterId::Calib2DRayProgress
+            | RegisterId::SensorProxyBus
+            | RegisterId::SensorProxyTarget
+            | RegisterId::SensorProxyTxLen
+            | RegisterId::SensorProxyRxLen
+            | RegisterId::SensorProxyCmd
+            | RegisterId::SensorProxyStatus => Ok(RegisterValue::U8(buf[0])),
+
+            RegisterId::SensorProxyData => {
+                let mut data = [0u8; 16];
+                data.copy_from_slice(&buf[..16]);
+                Ok(RegisterValue::Bytes16(data))
+            }
 
             RegisterId::LutPoints
             | RegisterId::LutPointIndex
@@ -1183,7 +1258,7 @@ mod tests {
         assert_eq!(RegisterId::MotorSelect.expected_size(), 1);
 
         // Verify ALL covers all declared variants
-        assert_eq!(RegisterId::ALL.len(), 165);
+        assert_eq!(RegisterId::ALL.len(), 176);
         for id in RegisterId::ALL {
             assert_eq!(RegisterId::try_from(id as u8), Ok(id));
         }
@@ -1308,6 +1383,44 @@ mod tests {
         assert_eq!(
             RegisterValue::from_bytes(RegisterId::PhaseState, &invalid_phase_bytes),
             Err(RegisterError::InvalidPayload)
+        );
+    }
+
+    #[test]
+    fn test_sensor_proxy_and_mag_registers() {
+        let proxy_ids = [
+            RegisterId::SensorProxyBus,
+            RegisterId::SensorProxyTarget,
+            RegisterId::SensorProxyTxLen,
+            RegisterId::SensorProxyRxLen,
+            RegisterId::SensorProxyData,
+            RegisterId::SensorProxyCmd,
+            RegisterId::SensorProxyStatus,
+            RegisterId::SensorMagX,
+            RegisterId::SensorMagY,
+            RegisterId::SensorMagZ,
+            RegisterId::SensorMagNorm,
+        ];
+        for id in proxy_ids {
+            assert_eq!(RegisterId::try_from(id as u8), Ok(id));
+            let off = id.aligned_offset();
+            assert_eq!(off % 4, 0);
+            assert_eq!(RegisterId::from_aligned_offset(off), Some(id));
+        }
+
+        assert_eq!(RegisterId::SensorProxyData.expected_size(), 16);
+        assert!(RegisterId::SensorProxyStatus.is_read_only());
+        assert!(RegisterId::SensorMagX.is_read_only());
+        assert!(RegisterId::SensorMagNorm.is_read_only());
+        assert!(!RegisterId::SensorProxyCmd.is_read_only());
+
+        let payload: [u8; 16] = core::array::from_fn(|i| (i as u8) + 1);
+        let val = RegisterValue::Bytes16(payload);
+        let mut buf = [0u8; 16];
+        assert_eq!(val.to_bytes(&mut buf), Ok(16));
+        assert_eq!(
+            RegisterValue::from_bytes(RegisterId::SensorProxyData, &buf),
+            Ok(RegisterValue::Bytes16(payload))
         );
     }
 }
