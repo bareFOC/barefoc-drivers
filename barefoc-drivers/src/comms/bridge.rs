@@ -642,3 +642,98 @@ macro_rules! motor_register_bridge {
 motor_register_bridge!(BLDCMotor, BLDCDriver);
 motor_register_bridge!(StepperMotor, StepperDriver);
 motor_register_bridge!(HybridStepperMotor, BLDCDriver);
+
+/// Read a per-axis [`SharedServoState`] register by [`RegisterId`].
+#[cfg(feature = "kinematics")]
+pub fn read_servo_register(
+    s: &barefoc_core::kinematics::SharedServoState,
+    id: RegisterId,
+) -> Result<RegisterValue, RegisterError> {
+    match id {
+        RegisterId::Status => Ok(RegisterValue::U8(s.status)),
+        RegisterId::Target => Ok(RegisterValue::Float(s.target)),
+        RegisterId::Enable => Ok(RegisterValue::U8(if s.enabled { 1 } else { 0 })),
+        RegisterId::ControlMode => Ok(RegisterValue::U8(s.controller_mode)),
+        RegisterId::Angle | RegisterId::SensorAngle => Ok(RegisterValue::Float(s.current_angle)),
+        RegisterId::Velocity | RegisterId::SensorVelocity => {
+            Ok(RegisterValue::Float(s.current_velocity))
+        }
+        RegisterId::CurrentQ | RegisterId::CurrentDC | RegisterId::CurrentA => {
+            Ok(RegisterValue::Float(s.current_ma))
+        }
+        RegisterId::AngPidP => Ok(RegisterValue::Float(s.p_angle)),
+        RegisterId::VelPidP => Ok(RegisterValue::Float(s.pid_vel_p)),
+        RegisterId::VelPidI => Ok(RegisterValue::Float(s.pid_vel_i)),
+        RegisterId::VelPidD => Ok(RegisterValue::Float(s.pid_vel_d)),
+        RegisterId::VoltageLimit => Ok(RegisterValue::Float(s.voltage_limit)),
+        RegisterId::CurrentLimit => Ok(RegisterValue::Float(s.current_limit)),
+        RegisterId::VelocityLimit => Ok(RegisterValue::Float(s.velocity_limit)),
+        RegisterId::MinPositionLimit => Ok(RegisterValue::Float(s.min_position_limit)),
+        RegisterId::MaxPositionLimit => Ok(RegisterValue::Float(s.max_position_limit)),
+        RegisterId::StallTimeoutMs => Ok(RegisterValue::U32(s.stall_timeout_ms)),
+        RegisterId::HardwareErrorStatus => Ok(RegisterValue::U16(s.hardware_error_status)),
+        RegisterId::PresentBusVoltage => Ok(RegisterValue::Float(s.bus_voltage)),
+        RegisterId::PresentTemperature => Ok(RegisterValue::Float(s.temperature_c)),
+        RegisterId::CalibCommand => Ok(RegisterValue::U8(s.calib_cmd)),
+        RegisterId::SensorBusFreqHz => Ok(RegisterValue::U32(s.sensor_bus_freq_hz)),
+        RegisterId::SensorRange => Ok(RegisterValue::U8(s.sensor_range)),
+        RegisterId::SensorAveraging => Ok(RegisterValue::U8(s.sensor_averaging)),
+        RegisterId::SensorCrcEnable => Ok(RegisterValue::U8(s.sensor_crc_enable)),
+        RegisterId::SensorFaultStatus => Ok(RegisterValue::U8(s.sensor_fault_status)),
+        RegisterId::SensorTempco => Ok(RegisterValue::U8(s.sensor_tempco)),
+        RegisterId::SensorReadMode => Ok(RegisterValue::U8(s.sensor_read_mode)),
+        RegisterId::SensorGainChannel => Ok(RegisterValue::U8(s.sensor_gain_channel)),
+        RegisterId::SensorGain => Ok(RegisterValue::U8(s.sensor_gain)),
+        RegisterId::SensorOffset1 => Ok(RegisterValue::U8(s.sensor_offset_1 as u8)),
+        RegisterId::SensorOffset2 => Ok(RegisterValue::U8(s.sensor_offset_2 as u8)),
+        _ => Err(RegisterError::InvalidPayload),
+    }
+}
+
+/// Write a per-axis [`SharedServoState`] register by [`RegisterId`].
+#[cfg(feature = "kinematics")]
+pub fn write_servo_register(
+    s: &mut barefoc_core::kinematics::SharedServoState,
+    id: RegisterId,
+    value: RegisterValue,
+) -> Result<(), RegisterError> {
+    match (id, value) {
+        (RegisterId::Target, RegisterValue::Float(v)) => s.target = v,
+        (RegisterId::Enable, RegisterValue::U8(v)) => s.enabled = v > 0,
+        (RegisterId::ControlMode, RegisterValue::U8(v)) => s.controller_mode = v,
+        (RegisterId::AngPidP, RegisterValue::Float(v)) => s.p_angle = v,
+        (RegisterId::VelPidP, RegisterValue::Float(v)) => s.pid_vel_p = v,
+        (RegisterId::VelPidI, RegisterValue::Float(v)) => s.pid_vel_i = v,
+        (RegisterId::VelPidD, RegisterValue::Float(v)) => s.pid_vel_d = v,
+        (RegisterId::VoltageLimit, RegisterValue::Float(v)) => s.voltage_limit = v,
+        (RegisterId::CurrentLimit, RegisterValue::Float(v)) => s.current_limit = v,
+        (RegisterId::VelocityLimit, RegisterValue::Float(v)) => s.velocity_limit = v,
+        (RegisterId::MinPositionLimit, RegisterValue::Float(v)) => s.min_position_limit = v,
+        (RegisterId::MaxPositionLimit, RegisterValue::Float(v)) => s.max_position_limit = v,
+        (RegisterId::StallTimeoutMs, RegisterValue::U32(v)) => s.stall_timeout_ms = v,
+        (RegisterId::CalibCommand, RegisterValue::U8(v)) => s.calib_cmd = v,
+        (RegisterId::SensorBusFreqHz, RegisterValue::U32(v)) => s.sensor_bus_freq_hz = v,
+        (RegisterId::SensorRange, RegisterValue::U8(v)) => s.sensor_range = v,
+        (RegisterId::SensorAveraging, RegisterValue::U8(v)) => s.sensor_averaging = v,
+        (RegisterId::SensorCrcEnable, RegisterValue::U8(v)) => s.sensor_crc_enable = v,
+        (RegisterId::SensorTempco, RegisterValue::U8(v)) => s.sensor_tempco = v,
+        (RegisterId::SensorReadMode, RegisterValue::U8(v)) => s.sensor_read_mode = v,
+        (RegisterId::SensorGainChannel, RegisterValue::U8(v)) => s.sensor_gain_channel = v,
+        (RegisterId::SensorGain, RegisterValue::U8(v)) => s.sensor_gain = v,
+        (RegisterId::SensorOffset1, RegisterValue::U8(v)) => s.sensor_offset_1 = v as i8,
+        (RegisterId::SensorOffset2, RegisterValue::U8(v)) => s.sensor_offset_2 = v as i8,
+        _ => return Err(RegisterError::InvalidPayload),
+    }
+    Ok(())
+}
+
+#[cfg(feature = "kinematics")]
+impl RegisterBridge for barefoc_core::kinematics::SharedServoState {
+    fn read_reg(&self, id: RegisterId) -> Result<RegisterValue, RegisterError> {
+        read_servo_register(self, id)
+    }
+
+    fn write_reg(&mut self, id: RegisterId, val: RegisterValue) -> Result<(), RegisterError> {
+        write_servo_register(self, id, val)
+    }
+}
