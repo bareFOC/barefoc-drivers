@@ -34,9 +34,11 @@ encoders = ["dep:mt6xxx-rs"]
 kinematics = ["barefoc-core/kinematics", "barefoc-core/kinematics-2dof"]
 kinematics-2dof = ["barefoc-core/kinematics-2dof"]
 mt6xxx = ["dep:mt6xxx-rs"]
-tmag = ["dep:tmag-rs"]
+tmag = ["dep:tmag-rs", "tmag-rs/barefoc"]
 # ADC-backed NTC thermistor temperature sensor (NtcThermistor).
 temperature = []
+# Runner-agnostic sensor dispatch (UniversalSensor, no-bus stubs, factory).
+universal-sensor = ["encoders", "tmag"]
 # Per-encoder / per-driver feature flags are added as each module is ported.
 # See `PORTING_STATUS.md` Extended Drivers table.
 

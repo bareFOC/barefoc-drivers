@@ -32,6 +32,9 @@ extern crate std;
 #[cfg(feature = "encoders")]
 pub mod encoders;
 
+#[cfg(feature = "universal-sensor")]
+pub mod universal_sensor;
+
 pub mod drivers {
     // Per gate-driver modules (STSPIN, TMC, DRV, L6234, …) —
     // pending port. See `PORTING_STATUS.md` Extended Drivers table.
