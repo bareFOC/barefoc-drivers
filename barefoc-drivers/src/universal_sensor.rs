@@ -169,6 +169,24 @@ impl<I2C: embedded_hal::i2c::I2c, SPI, C: Clock> UniversalSensor<I2C, SPI, C> {
         Self::As5600(dev)
     }
 
+    /// Attempt fault recovery for sensors that support it (TMAG5273:
+    /// rewrite cached configuration after a bus/brownout fault — a POR
+    /// resets the device registers while the driver cache desyncs, leaving
+    /// reads succeeding with zero conversions until reconfigured).
+    /// Returns `true` on successful recovery; `false` for other sensors.
+    pub fn recover(&self) -> bool {
+        match self {
+            Self::Tmag(s) => {
+                let Ok(mut driver) = s.driver.try_borrow_mut() else {
+                    return false;
+                };
+                let cfg = *driver.config();
+                driver.reconfigure(cfg).is_ok()
+            }
+            _ => false,
+        }
+    }
+
     /// Read live 3D magnetic flux `(x, y, z, ||B||)` in mT if this slot holds a TMAG5273.
     pub fn read_magnetic_xyz(&self) -> Option<[f32; 4]> {
         match self {
@@ -358,6 +376,44 @@ mod tests {
         fn now_us(&self) -> u32 {
             0
         }
+    }
+
+    #[test]
+    fn tmag_recover_rewrites_cached_config() {
+        extern crate alloc;
+        use alloc::vec;
+        use embedded_hal_mock::eh1::i2c::{Mock as I2cMock, Transaction as I2cTransaction};
+        use tmag_rs::registers::*;
+
+        let addr = 0x35;
+        // Default Config::default() reconfigure() sequence (crc off).
+        let expectations = [
+            I2cTransaction::write(addr, vec![DEVICE_CONFIG_1, 0x00]),
+            I2cTransaction::write(addr, vec![DEVICE_CONFIG_2, 0x1A]),
+            I2cTransaction::write(addr, vec![SENSOR_CONFIG_1, 0x70]),
+            I2cTransaction::write(addr, vec![SENSOR_CONFIG_2, 0x03]),
+            I2cTransaction::write(addr, vec![T_CONFIG, 0x00]),
+            I2cTransaction::write(addr, vec![MAG_GAIN_CONFIG, 0x00]),
+            I2cTransaction::write(addr, vec![MAG_OFFSET_CONFIG_1, 0x00]),
+            I2cTransaction::write(addr, vec![MAG_OFFSET_CONFIG_2, 0x00]),
+        ];
+        let i2c = I2cMock::new(&expectations);
+        let dev = Tmag5273::new_uninit(i2c, addr);
+        let sensor = UniversalSensor::<I2cMock, SpiMock<u8>, TestClock>::Tmag(
+            Tmag5273Sensor::new(dev),
+        );
+
+        assert!(sensor.recover());
+
+        if let UniversalSensor::Tmag(s) = sensor {
+            s.driver.into_inner().into_inner().done();
+        }
+    }
+
+    #[test]
+    fn fallback_recover_is_false() {
+        let sensor = UniversalSensor::<NoI2c, NoSpi, TestClock>::fallback();
+        assert!(!sensor.recover());
     }
 
     #[test]
