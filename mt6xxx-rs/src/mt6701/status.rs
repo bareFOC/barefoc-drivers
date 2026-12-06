@@ -68,8 +68,9 @@ pub struct Mt6701Telemetry {
     pub crc_failed: u32,
     /// Logical read operations where all retry attempts failed CRC checksum.
     pub crc_exhausted: u32,
-    /// Sticky fault flag: raised when a logical read operation exhausts all retry attempts.
-    /// Cleared only via [`Mt6701Telemetry::clear_fault`].
+    /// Fault flag: raised when a logical read operation exhausts all retry attempts.
+    /// Cleared automatically on the next CRC-verified frame, or manually via
+    /// [`Mt6701Telemetry::clear_fault`].
     pub fault_flag: bool,
 }
 

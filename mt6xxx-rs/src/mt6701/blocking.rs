@@ -163,7 +163,12 @@ impl<SPI: SpiDevice> Mt6701<SPI> {
             });
         }
 
+        // A CRC-verified frame proves the link has recovered: retire the fault
+        // latched by a previous exhausted read so Sensor::status() stops
+        // returning CrcError and Sensor::update() resumes tracking the rotor.
+        // The cumulative crc_exhausted counter is preserved for diagnostics.
         telem.crc_ok = telem.crc_ok.saturating_add(1);
+        telem.fault_flag = false;
         self.telemetry.set(telem);
         self.last_status.set(frame.status);
         self.last_good_raw.set(frame.angle);
@@ -175,8 +180,10 @@ impl<SPI: SpiDevice> Mt6701<SPI> {
     ///
     /// Attempts up to `max_retries` (default 3) read operations:
     /// - If an attempt succeeds, returns `Ok(frame)`.
-    /// - If all attempts fail, increments `crc_exhausted`, raises the sticky `fault_flag`,
-    ///   and returns `Err(Error::CrcExhausted)`.
+    /// - If all attempts fail, increments `crc_exhausted`, raises `fault_flag`,
+    ///   and returns `Err(Error::CrcExhausted)`. The flag is cleared
+    ///   automatically on the next CRC-verified frame (see
+    ///   [`Mt6701Telemetry::clear_fault`] for manual clearing).
     pub fn read_frame_with_retry(&self) -> Result<Mt6701Frame, Error<SPI::Error>> {
         let attempts = self.config.max_retries.max(1);
         for _ in 0..attempts {
@@ -206,7 +213,7 @@ impl<SPI: SpiDevice> Mt6701<SPI> {
     /// Reads the 14-bit raw shaft angle, holding the last-known-good angle on persistent failure.
     ///
     /// If all retry attempts fail, increments `crc_exhausted`, raises `fault_flag`, and
-    /// returns `self.last_good_raw()`.
+    /// returns `self.last_good_raw()`. A later CRC-verified frame clears the flag.
     pub fn read_raw_angle(&self) -> u16 {
         match self.read_frame_with_retry() {
             Ok(f) => f.angle,

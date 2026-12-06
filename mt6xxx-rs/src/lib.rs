@@ -214,6 +214,45 @@ mod tests {
         spi.done();
     }
 
+    #[test]
+    fn test_fault_clears_on_next_verified_frame() {
+        // A transient CRC exhaustion must not permanently freeze the Sensor
+        // angle: the next verified frame retires the fault flag so
+        // Sensor::status() returns Ok again and Sensor::update() resumes.
+        let (_, b0, b1, b2) = make_frame(4096, 0, 0);
+        let corrupted_b2 = b2 ^ 0x07;
+        let (_, nb0, nb1, nb2) = make_frame(8192, 0, 0);
+
+        let mut expectations = Vec::new();
+        // Query 1: good frame.
+        expectations.extend(make_read_tx(vec![b0, b1, b2]));
+        // Query 2: all 3 retry attempts fail CRC -> fault latched.
+        for _ in 0..3 {
+            expectations.extend(make_read_tx(vec![b0, b1, corrupted_b2]));
+        }
+        // Query 3: good frame -> fault must clear, new angle accepted.
+        expectations.extend(make_read_tx(vec![nb0, nb1, nb2]));
+
+        let mut spi = SpiMock::new(&expectations);
+        let sensor = Mt6701::new(spi.clone()).with_spi_mode(SpiMode::Mode1);
+
+        assert_eq!(sensor.read_raw(), Ok(4096));
+        assert!(!sensor.has_fault());
+
+        assert_eq!(sensor.read_raw_angle(), 4096); // held last-known-good
+        assert!(sensor.has_fault());
+        assert_eq!(sensor.telemetry().crc_exhausted, 1);
+
+        assert_eq!(sensor.read_raw(), Ok(8192));
+        assert!(!sensor.has_fault(), "verified frame must retire the fault");
+        assert_eq!(sensor.last_good_raw(), 8192);
+        assert_eq!(sensor.telemetry().crc_exhausted, 1);
+        assert_eq!(sensor.telemetry().crc_ok, 2);
+
+        drop(sensor);
+        spi.done();
+    }
+
     #[cfg(feature = "barefoc")]
     #[test]
     fn test_barefoc_sensor_trait_integration() {
