@@ -400,6 +400,26 @@ pub enum RegisterId {
     SensorMagZ = 0xE3,
     /// Active TMAG5273 magnetic flux norm `sqrt(x^2 + y^2 + z^2)` (mT) - RO (float, 4 bytes).
     SensorMagNorm = 0xE4,
+    /// Kinematics: alpha-axis ADRC controller bandwidth ωc - R/W (float, 4 bytes).
+    AdrcAlphaOmegaC = 0xE5,
+    /// Kinematics: alpha-axis ADRC observer bandwidth ωo - R/W (float, 4 bytes).
+    AdrcAlphaOmegaO = 0xE6,
+    /// Kinematics: alpha-axis ADRC nominal control gain b0 - R/W (float, 4 bytes).
+    AdrcAlphaB0 = 0xE7,
+    /// Kinematics: alpha-axis ADRC symmetric output limit - R/W (float, 4 bytes).
+    AdrcAlphaLim = 0xE8,
+    /// Kinematics: beta-axis ADRC controller bandwidth ωc - R/W (float, 4 bytes).
+    AdrcBetaOmegaC = 0xE9,
+    /// Kinematics: beta-axis ADRC observer bandwidth ωo - R/W (float, 4 bytes).
+    AdrcBetaOmegaO = 0xEA,
+    /// Kinematics: beta-axis ADRC nominal control gain b0 - R/W (float, 4 bytes).
+    AdrcBetaB0 = 0xEB,
+    /// Kinematics: beta-axis ADRC symmetric output limit - R/W (float, 4 bytes).
+    AdrcBetaLim = 0xEC,
+    /// Kinematics: alpha-axis outer-controller selector (`0`=PID, `1`=ADRC) - R/W (1 byte).
+    OuterControllerAlpha = 0xED,
+    /// Kinematics: beta-axis outer-controller selector (`0`=PID, `1`=ADRC) - R/W (1 byte).
+    OuterControllerBeta = 0xEE,
 }
 
 impl TryFrom<u8> for RegisterId {
@@ -583,6 +603,16 @@ impl TryFrom<u8> for RegisterId {
             0xE2 => Ok(RegisterId::SensorMagY),
             0xE3 => Ok(RegisterId::SensorMagZ),
             0xE4 => Ok(RegisterId::SensorMagNorm),
+            0xE5 => Ok(RegisterId::AdrcAlphaOmegaC),
+            0xE6 => Ok(RegisterId::AdrcAlphaOmegaO),
+            0xE7 => Ok(RegisterId::AdrcAlphaB0),
+            0xE8 => Ok(RegisterId::AdrcAlphaLim),
+            0xE9 => Ok(RegisterId::AdrcBetaOmegaC),
+            0xEA => Ok(RegisterId::AdrcBetaOmegaO),
+            0xEB => Ok(RegisterId::AdrcBetaB0),
+            0xEC => Ok(RegisterId::AdrcBetaLim),
+            0xED => Ok(RegisterId::OuterControllerAlpha),
+            0xEE => Ok(RegisterId::OuterControllerBeta),
             other => Err(RegisterError::UnknownRegister(other)),
         }
     }
@@ -713,7 +743,9 @@ impl RegisterId {
             | RegisterId::SensorProxyTxLen
             | RegisterId::SensorProxyRxLen
             | RegisterId::SensorProxyCmd
-            | RegisterId::SensorProxyStatus => 1,
+            | RegisterId::SensorProxyStatus
+            | RegisterId::OuterControllerAlpha
+            | RegisterId::OuterControllerBeta => 1,
 
             RegisterId::SensorProxyData => 16,
 
@@ -736,7 +768,7 @@ impl RegisterId {
         }
     }
 
-    pub const ALL: [RegisterId; 176] = [
+    pub const ALL: [RegisterId; 186] = [
         RegisterId::Status,
         RegisterId::Target,
         RegisterId::EnableAll,
@@ -913,11 +945,21 @@ impl RegisterId {
         RegisterId::SensorMagY,
         RegisterId::SensorMagZ,
         RegisterId::SensorMagNorm,
+        RegisterId::AdrcAlphaOmegaC,
+        RegisterId::AdrcAlphaOmegaO,
+        RegisterId::AdrcAlphaB0,
+        RegisterId::AdrcAlphaLim,
+        RegisterId::AdrcBetaOmegaC,
+        RegisterId::AdrcBetaOmegaO,
+        RegisterId::AdrcBetaB0,
+        RegisterId::AdrcBetaLim,
+        RegisterId::OuterControllerAlpha,
+        RegisterId::OuterControllerBeta,
     ];
 
     /// Precomputed 4-byte-aligned, non-overlapping byte offsets for [`RegisterId::ALL`].
-    pub const ALIGNED_OFFSETS: [u16; 176] = {
-        let mut offsets = [0u16; 176];
+    pub const ALIGNED_OFFSETS: [u16; 186] = {
+        let mut offsets = [0u16; 186];
         let mut cursor = 0usize;
         let mut i = 0usize;
         while i < Self::ALL.len() {
@@ -1120,7 +1162,9 @@ impl RegisterValue {
             | RegisterId::SensorProxyTxLen
             | RegisterId::SensorProxyRxLen
             | RegisterId::SensorProxyCmd
-            | RegisterId::SensorProxyStatus => Ok(RegisterValue::U8(buf[0])),
+            | RegisterId::SensorProxyStatus
+            | RegisterId::OuterControllerAlpha
+            | RegisterId::OuterControllerBeta => Ok(RegisterValue::U8(buf[0])),
 
             RegisterId::SensorProxyData => {
                 let mut data = [0u8; 16];
@@ -1258,7 +1302,15 @@ mod tests {
         assert_eq!(RegisterId::MotorSelect.expected_size(), 1);
 
         // Verify ALL covers all declared variants
-        assert_eq!(RegisterId::ALL.len(), 176);
+        assert_eq!(RegisterId::ALL.len(), 186);
+        // ADRC / outer-controller ids appended after SensorMagNorm (0xE4);
+        // their aligned offsets come after every pre-existing register.
+        assert_eq!(RegisterId::AdrcAlphaOmegaC as u8, 0xE5);
+        assert_eq!(RegisterId::OuterControllerBeta as u8, 0xEE);
+        assert_eq!(RegisterId::AdrcAlphaOmegaC.expected_size(), 4);
+        assert_eq!(RegisterId::OuterControllerAlpha.expected_size(), 1);
+        assert!(!RegisterId::AdrcBetaB0.is_read_only());
+        assert!(RegisterId::AdrcAlphaOmegaC.aligned_offset() > RegisterId::SensorMagNorm.aligned_offset());
         for id in RegisterId::ALL {
             assert_eq!(RegisterId::try_from(id as u8), Ok(id));
         }
