@@ -458,19 +458,19 @@ impl RegisterBridge for CoupledDifferential {
                 Ok(())
             }
             (RegisterId::DiffMatrix_T11, RegisterValue::Float(v)) => {
-                self.matrix[0][0] = v;
+                self.set_matrix_element(0, 0, v);
                 Ok(())
             }
             (RegisterId::DiffMatrix_T12, RegisterValue::Float(v)) => {
-                self.matrix[0][1] = v;
+                self.set_matrix_element(0, 1, v);
                 Ok(())
             }
             (RegisterId::DiffMatrix_T21, RegisterValue::Float(v)) => {
-                self.matrix[1][0] = v;
+                self.set_matrix_element(1, 0, v);
                 Ok(())
             }
             (RegisterId::DiffMatrix_T22, RegisterValue::Float(v)) => {
-                self.matrix[1][1] = v;
+                self.set_matrix_element(1, 1, v);
                 Ok(())
             }
             _ => Err(RegisterError::InvalidPayload),

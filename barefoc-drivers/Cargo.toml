@@ -23,6 +23,13 @@ rtic = { workspace = true, optional = true }
 [dev-dependencies]
 embedded-hal-mock = "0.10"
 
+# Host build-time only: parse BAREFOC_BOARD to emit transport-presence
+# cfgs (has_i2c_sensors / has_spi_sensors / has_ssi_sensors /
+# has_qei_sensors) for UniversalSensor pruning. Never linked into
+# firmware code.
+[build-dependencies]
+bare-bsp = { path = "../../bare-bsp", features = ["foc"] }
+
 [features]
 default = ["std", "encoders", "temperature"]
 defmt = ["dep:defmt", "barefoc-core/defmt", "mt6xxx-rs?/defmt"]
