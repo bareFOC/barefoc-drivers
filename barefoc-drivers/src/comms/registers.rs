@@ -420,6 +420,25 @@ pub enum RegisterId {
     OuterControllerAlpha = 0xED,
     /// Kinematics: beta-axis outer-controller selector (`0`=PID, `1`=ADRC) - R/W (1 byte).
     OuterControllerBeta = 0xEE,
+    /// HIL raw telemetry: latest control-loop sample timestamp (`u32` µs) - RO (4 bytes).
+    /// Canonical ControlTable address `REG_SAMPLE_TIMESTAMP_US` (`0x2A8`,
+    /// `barefoc-registers`); packed MultiBus offset via `aligned_offset()`.
+    SampleTimestampUs = 0xEF,
+    /// HIL raw telemetry: latest tick execution duration (`u16` µs) - RO (2 bytes).
+    /// Canonical address `REG_SAMPLE_LOOP_TIME_US` (`0x2AC`).
+    SampleLoopTimeUs = 0xF0,
+    /// HIL raw telemetry: raw pre-calibration sensor angle `[0, 2π)` (`f32`) - RO (4 bytes).
+    /// Canonical address `REG_RAW_SENSOR_ANGLE` (`0x2B0`).
+    RawSensorAngle = 0xF1,
+    /// HIL raw telemetry: phase-A current (`f32`, A) - RO (4 bytes).
+    /// Canonical address `REG_PHASE_CURRENT_A` (`0x2B4`); `NaN` when unequipped.
+    PhaseCurrentA = 0xF2,
+    /// HIL raw telemetry: phase-B current (`f32`, A) - RO (4 bytes).
+    /// Canonical address `REG_PHASE_CURRENT_B` (`0x2B8`); `NaN` when unequipped.
+    PhaseCurrentB = 0xF3,
+    /// HIL raw telemetry: phase-C current (`f32`, A) - RO (4 bytes).
+    /// Canonical address `REG_PHASE_CURRENT_C` (`0x2BC`); `NaN` when unequipped.
+    PhaseCurrentC = 0xF4,
 }
 
 impl TryFrom<u8> for RegisterId {
@@ -613,6 +632,12 @@ impl TryFrom<u8> for RegisterId {
             0xEC => Ok(RegisterId::AdrcBetaLim),
             0xED => Ok(RegisterId::OuterControllerAlpha),
             0xEE => Ok(RegisterId::OuterControllerBeta),
+            0xEF => Ok(RegisterId::SampleTimestampUs),
+            0xF0 => Ok(RegisterId::SampleLoopTimeUs),
+            0xF1 => Ok(RegisterId::RawSensorAngle),
+            0xF2 => Ok(RegisterId::PhaseCurrentA),
+            0xF3 => Ok(RegisterId::PhaseCurrentB),
+            0xF4 => Ok(RegisterId::PhaseCurrentC),
             other => Err(RegisterError::UnknownRegister(other)),
         }
     }
@@ -669,7 +694,13 @@ impl RegisterId {
             | RegisterId::SensorMagX
             | RegisterId::SensorMagY
             | RegisterId::SensorMagZ
-            | RegisterId::SensorMagNorm => AccessMode::ReadOnly,
+            | RegisterId::SensorMagNorm
+            | RegisterId::SampleTimestampUs
+            | RegisterId::SampleLoopTimeUs
+            | RegisterId::RawSensorAngle
+            | RegisterId::PhaseCurrentA
+            | RegisterId::PhaseCurrentB
+            | RegisterId::PhaseCurrentC => AccessMode::ReadOnly,
 
             RegisterId::EnableAll | RegisterId::DriverEnable => AccessMode::WriteOnly,
 
@@ -751,6 +782,7 @@ impl RegisterId {
 
             RegisterId::LutPoints
             | RegisterId::LutPointIndex
+            | RegisterId::SampleLoopTimeUs
             | RegisterId::HardwareErrorStatus
             | RegisterId::Sensor0SupportedMask
             | RegisterId::Sensor1SupportedMask
@@ -768,7 +800,7 @@ impl RegisterId {
         }
     }
 
-    pub const ALL: [RegisterId; 186] = [
+    pub const ALL: [RegisterId; 192] = [
         RegisterId::Status,
         RegisterId::Target,
         RegisterId::EnableAll,
@@ -955,11 +987,17 @@ impl RegisterId {
         RegisterId::AdrcBetaLim,
         RegisterId::OuterControllerAlpha,
         RegisterId::OuterControllerBeta,
+        RegisterId::SampleTimestampUs,
+        RegisterId::SampleLoopTimeUs,
+        RegisterId::RawSensorAngle,
+        RegisterId::PhaseCurrentA,
+        RegisterId::PhaseCurrentB,
+        RegisterId::PhaseCurrentC,
     ];
 
     /// Precomputed 4-byte-aligned, non-overlapping byte offsets for [`RegisterId::ALL`].
-    pub const ALIGNED_OFFSETS: [u16; 186] = {
-        let mut offsets = [0u16; 186];
+    pub const ALIGNED_OFFSETS: [u16; 192] = {
+        let mut offsets = [0u16; 192];
         let mut cursor = 0usize;
         let mut i = 0usize;
         while i < Self::ALL.len() {
@@ -1302,7 +1340,21 @@ mod tests {
         assert_eq!(RegisterId::MotorSelect.expected_size(), 1);
 
         // Verify ALL covers all declared variants
-        assert_eq!(RegisterId::ALL.len(), 186);
+        assert_eq!(RegisterId::ALL.len(), 192);
+        // HIL raw-telemetry ids appended after OuterControllerBeta (0xEE);
+        // packed offsets 784..808 keep every prior offset unchanged.
+        assert_eq!(RegisterId::SampleTimestampUs as u8, 0xEF);
+        assert_eq!(RegisterId::PhaseCurrentC as u8, 0xF4);
+        assert_eq!(RegisterId::SampleTimestampUs.expected_size(), 4);
+        assert_eq!(RegisterId::SampleLoopTimeUs.expected_size(), 2);
+        assert_eq!(RegisterId::RawSensorAngle.expected_size(), 4);
+        assert!(RegisterId::SampleTimestampUs.is_read_only());
+        assert!(RegisterId::PhaseCurrentA.is_read_only());
+        assert_eq!(RegisterId::SampleTimestampUs.aligned_offset(), 784);
+        assert_eq!(RegisterId::SampleLoopTimeUs.aligned_offset(), 788);
+        assert_eq!(RegisterId::RawSensorAngle.aligned_offset(), 792);
+        assert_eq!(RegisterId::PhaseCurrentC.aligned_offset(), 804);
+        assert_eq!(RegisterId::ALIGNED_SPAN, 808);
         // ADRC / outer-controller ids appended after SensorMagNorm (0xE4);
         // their aligned offsets come after every pre-existing register.
         assert_eq!(RegisterId::AdrcAlphaOmegaC as u8, 0xE5);
