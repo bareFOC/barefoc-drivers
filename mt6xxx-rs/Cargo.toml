@@ -15,7 +15,7 @@ defmt = { workspace = true, optional = true }
 barefoc-core = { path = "../../barefoc-core", default-features = false, optional = true }
 
 [dev-dependencies]
-embedded-hal-mock = "0.10"
+embedded-hal-mock = { version = "0.10", features = ["embedded-hal-async"] }
 
 [features]
 default = ["barefoc"]

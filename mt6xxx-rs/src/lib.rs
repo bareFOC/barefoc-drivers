@@ -34,6 +34,9 @@ pub mod mt6701;
 #[cfg(feature = "barefoc")]
 pub mod barefoc_adapter;
 
+#[cfg(all(feature = "barefoc", feature = "async"))]
+pub use barefoc_adapter::Mt6701SensorAsync;
+
 pub use crc::{compute_crc6, compute_crc6_bitwise, TABLE_CRC6};
 pub use error::Error;
 pub use mt6701::{Config, Mt6701, Mt6701Frame, Mt6701Status, Mt6701Telemetry, SpiMode};

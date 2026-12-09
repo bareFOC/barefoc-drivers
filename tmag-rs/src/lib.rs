@@ -46,3 +46,5 @@ pub use types::*;
 
 #[cfg(feature = "barefoc")]
 pub use barefoc::{Tmag5273Sensor, Tmag5273Sensor2D};
+#[cfg(all(feature = "barefoc", feature = "async"))]
+pub use barefoc::Tmag5273SensorAsync;

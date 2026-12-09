@@ -37,6 +37,80 @@ impl<SPI: SpiDevice, C: Clock> Sensor<C> for Mt6701<SPI> {
     }
 }
 
+/// Async DMA-backed MT6701 sensor adapter implementing BareFOC [`Sensor`].
+///
+/// The synchronous [`Sensor`] trait cannot `await`, so the actual SPI/DMA
+/// transaction is driven explicitly with [`Mt6701SensorAsync::poll`] from an
+/// async runner (optionally under `embassy_time::with_timeout`). The trait
+/// methods then only read the cached angle/status, keeping the control loop
+/// free of blocking I/O.
+#[cfg(feature = "async")]
+pub struct Mt6701SensorAsync<SPI> {
+    driver: crate::mt6701::asynch::Mt6701Async<SPI>,
+    base: SensorBase,
+    last_angle: f32,
+    last_status: SensorStatus,
+}
+
+#[cfg(feature = "async")]
+impl<SPI: embedded_hal_async::spi::SpiDevice> Mt6701SensorAsync<SPI> {
+    /// Wrap an already-configured [`Mt6701Async`](crate::mt6701::asynch::Mt6701Async) driver.
+    pub fn new(driver: crate::mt6701::asynch::Mt6701Async<SPI>) -> Self {
+        Self {
+            driver,
+            base: SensorBase::new(),
+            last_angle: 0.0,
+            last_status: SensorStatus::Ok,
+        }
+    }
+
+    /// Borrow the underlying async driver.
+    pub fn driver(&self) -> &crate::mt6701::asynch::Mt6701Async<SPI> {
+        &self.driver
+    }
+
+    /// Mutably borrow the underlying async driver.
+    pub fn driver_mut(&mut self) -> &mut crate::mt6701::asynch::Mt6701Async<SPI> {
+        &mut self.driver
+    }
+
+    /// Perform one async SPI/DMA read, cache the angle and status, and advance
+    /// the velocity/unwrap estimator in [`SensorBase`]. Returns the cached angle.
+    pub async fn poll<C: Clock>(&mut self, clock: &C) -> f32 {
+        let angle = self.driver.read_angle_radians().await;
+        self.last_angle = angle;
+        let st = self.driver.last_status();
+        self.last_status = if self.driver.has_fault() {
+            SensorStatus::CrcError
+        } else if st.los || st.mgh || st.mgl {
+            SensorStatus::MagFieldFault
+        } else {
+            SensorStatus::Ok
+        };
+        Sensor::<C>::update(self, clock);
+        angle
+    }
+}
+
+#[cfg(feature = "async")]
+impl<SPI: embedded_hal_async::spi::SpiDevice, C: Clock> Sensor<C> for Mt6701SensorAsync<SPI> {
+    fn base(&self) -> &SensorBase {
+        &self.base
+    }
+
+    fn base_mut(&mut self) -> &mut SensorBase {
+        &mut self.base
+    }
+
+    fn get_sensor_angle(&self) -> f32 {
+        self.last_angle
+    }
+
+    fn status(&self) -> SensorStatus {
+        self.last_status
+    }
+}
+
 impl<SPI: SpiDevice> SensorRuntimeConfig for Mt6701<SPI> {
     fn sensor_config(&self) -> SensorConfig {
         SensorConfig {
@@ -121,5 +195,66 @@ mod tests {
             }),
             Err(SensorConfigError::Unsupported)
         );
+    }
+
+    #[cfg(feature = "async")]
+    fn block_on<F: core::future::Future>(fut: F) -> F::Output {
+        use core::task::{Context, Poll};
+        use std::boxed::Box;
+        use std::sync::Arc;
+        use std::task::{Wake, Waker};
+
+        struct Noop;
+        impl Wake for Noop {
+            fn wake(self: Arc<Self>) {}
+        }
+
+        let waker = Waker::from(Arc::new(Noop));
+        let mut cx = Context::from_waker(&waker);
+        let mut fut = Box::pin(fut);
+        loop {
+            if let Poll::Ready(out) = fut.as_mut().poll(&mut cx) {
+                return out;
+            }
+        }
+    }
+
+    #[cfg(feature = "async")]
+    #[test]
+    fn async_mt6701_adapter_caches_angle_and_advances_base() {
+        use crate::mt6701::asynch::Mt6701Async;
+        use crate::MT6701_CPR;
+        use barefoc_core::motor::base::NullClock;
+        use embedded_hal_mock::eh1::spi::{Mock as SpiMock, Transaction as SpiTransaction};
+        use std::vec;
+        use std::vec::Vec;
+
+        // Build a valid Mode1 frame for angle 4096.
+        let data18 = 4096u32 << 4;
+        let crc = crate::compute_crc6(data18, 0) as u32;
+        let raw = (data18 << 6) | crc;
+        let bytes: Vec<u8> = vec![
+            ((raw >> 16) & 0xFF) as u8,
+            ((raw >> 8) & 0xFF) as u8,
+            (raw & 0xFF) as u8,
+        ];
+        let expectations = [
+            SpiTransaction::transaction_start(),
+            SpiTransaction::read_vec(bytes),
+            SpiTransaction::transaction_end(),
+        ];
+        let mut spi = SpiMock::new(&expectations);
+        let driver = Mt6701Async::new(spi.clone());
+        let mut sensor = Mt6701SensorAsync::new(driver);
+        let clock = NullClock;
+
+        let angle = block_on(sensor.poll(&clock));
+        let expected = (4096.0 / MT6701_CPR) * crate::_2PI;
+        assert!((angle - expected).abs() < 1e-4);
+        assert_eq!(Sensor::<NullClock>::get_sensor_angle(&sensor), angle);
+        assert_eq!(Sensor::<NullClock>::status(&sensor), SensorStatus::Ok);
+
+        drop(sensor);
+        spi.done();
     }
 }
