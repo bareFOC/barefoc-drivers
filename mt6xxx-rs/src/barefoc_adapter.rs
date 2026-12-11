@@ -6,7 +6,8 @@
 
 use barefoc_core::common::time::Clock;
 use barefoc_core::traits::sensor::{
-    Sensor, SensorBase, SensorConfig, SensorConfigError, SensorRuntimeConfig, SensorStatus,
+    Sensor, SensorAsync, SensorBase, SensorConfig, SensorConfigError, SensorError,
+    SensorRuntimeConfig, SensorStatus,
 };
 use embedded_hal::spi::SpiDevice;
 
@@ -77,6 +78,16 @@ impl<SPI: embedded_hal_async::spi::SpiDevice> Mt6701SensorAsync<SPI> {
     /// Perform one async SPI/DMA read, cache the angle and status, and advance
     /// the velocity/unwrap estimator in [`SensorBase`]. Returns the cached angle.
     pub async fn poll<C: Clock>(&mut self, clock: &C) -> f32 {
+        let _ = SensorAsync::update_async(self, clock).await;
+        self.last_angle
+    }
+}
+
+#[cfg(feature = "async")]
+impl<SPI: embedded_hal_async::spi::SpiDevice, C: Clock> SensorAsync<C>
+    for Mt6701SensorAsync<SPI>
+{
+    async fn update_async(&mut self, clock: &C) -> Result<(), SensorError> {
         let angle = self.driver.read_angle_radians().await;
         self.last_angle = angle;
         let st = self.driver.last_status();
@@ -88,7 +99,15 @@ impl<SPI: embedded_hal_async::spi::SpiDevice> Mt6701SensorAsync<SPI> {
             SensorStatus::Ok
         };
         Sensor::<C>::update(self, clock);
-        angle
+        if self.driver.has_fault() {
+            Err(SensorError::Invalid)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn cached_angle(&self) -> f32 {
+        self.last_angle
     }
 }
 

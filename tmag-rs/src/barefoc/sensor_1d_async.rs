@@ -11,7 +11,7 @@
 
 use barefoc_core::common::time::Clock;
 use barefoc_core::traits::sensor::{
-    Sensor, SensorBase, SensorConfig, SensorConfigError, SensorStatus,
+    Sensor, SensorAsync, SensorBase, SensorConfig, SensorConfigError, SensorError, SensorStatus,
 };
 
 use crate::error::Error;
@@ -71,22 +71,37 @@ impl<I2C> Tmag5273SensorAsync<I2C> {
 impl<I2C: embedded_hal_async::i2c::I2c> Tmag5273SensorAsync<I2C> {
     /// Perform one async CORDIC angle read, cache it, and advance [`SensorBase`].
     ///
-    /// On a bus error the last valid angle is held and the consecutive-error
-    /// counter is incremented; after [`SENSOR_ERR_DEBOUNCE`] failures the
-    /// cached status escalates so the caller can trigger bus recovery.
+    /// Convenience wrapper over [`SensorAsync::update_async`] that always
+    /// returns the cached angle (held on error).
     pub async fn poll<C: Clock>(&mut self, clock: &C) -> f32 {
-        match self.driver.read_angle_async().await {
+        let _ = SensorAsync::update_async(self, clock).await;
+        self.last_angle
+    }
+
+    /// Read the 3D magnetic vector asynchronously and cache it.
+    pub async fn poll_magnetic(&mut self) -> Result<MagneticField3D, Error<I2C::Error>> {
+        let mag = self.driver.read_magnetic_async().await?;
+        self.last_mag = mag;
+        Ok(mag)
+    }
+}
+
+impl<I2C: embedded_hal_async::i2c::I2c, C: Clock> SensorAsync<C> for Tmag5273SensorAsync<I2C> {
+    async fn update_async(&mut self, clock: &C) -> Result<(), SensorError> {
+        let result = match self.driver.read_angle_async().await {
             Ok(angle) => {
                 let rad = angle.radians();
                 if rad.is_finite() && rad >= 0.0 && rad < barefoc_core::math::_2PI {
                     self.consecutive_errors = 0;
                     self.last_status = SensorStatus::Ok;
                     self.last_angle = rad;
+                    Ok(())
                 } else {
                     self.consecutive_errors = self.consecutive_errors.saturating_add(1);
                     if self.consecutive_errors >= SENSOR_ERR_DEBOUNCE {
                         self.last_status = SensorStatus::MagFieldFault;
                     }
+                    Err(SensorError::Invalid)
                 }
             }
             Err(err) => {
@@ -98,17 +113,19 @@ impl<I2C: embedded_hal_async::i2c::I2c> Tmag5273SensorAsync<I2C> {
                         _ => SensorStatus::MagFieldFault,
                     };
                 }
+                Err(match err {
+                    Error::CrcMismatch { .. } => SensorError::Invalid,
+                    _ => SensorError::Bus,
+                })
             }
-        }
+        };
+        // Advance the velocity/unwrap estimator even on a held sample.
         Sensor::<C>::update(self, clock);
-        self.last_angle
+        result
     }
 
-    /// Read the 3D magnetic vector asynchronously and cache it.
-    pub async fn poll_magnetic(&mut self) -> Result<MagneticField3D, Error<I2C::Error>> {
-        let mag = self.driver.read_magnetic_async().await?;
-        self.last_mag = mag;
-        Ok(mag)
+    fn cached_angle(&self) -> f32 {
+        self.last_angle
     }
 }
 
