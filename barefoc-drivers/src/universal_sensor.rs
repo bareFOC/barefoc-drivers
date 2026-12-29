@@ -148,14 +148,79 @@ impl<I2C, SPI, C: Clock> UniversalSensor<I2C, SPI, C> {
     }
 }
 
+/// Convert a canonical control-table angle-plane code (`0=XY`, `1=YZ`, `2=XZ`)
+/// into the corresponding [`tmag_rs::AngleEnable`] enum value.
+#[cfg(has_i2c_sensors)]
+#[inline]
+pub const fn angle_enable_from_plane(plane: u8) -> AngleEnable {
+    match plane {
+        1 => AngleEnable::YZ,
+        2 => AngleEnable::XZ,
+        _ => AngleEnable::XY,
+    }
+}
+
+/// Detect the dominant rotation plane from a slice of 3-axis magnetic flux
+/// samples `[Bx, By, Bz]` (mT) by selecting the two axes with the largest
+/// `(max - min)` span.
+///
+/// Returns canonical control-table plane encoding: `0 = XY`, `1 = YZ`, `2 = XZ`.
+/// Falls back to `0` (`XY`) when fewer than 2 samples are provided or spans are non-finite.
+pub fn detect_dominant_plane(samples: &[[f32; 3]]) -> u8 {
+    if samples.len() < 2 {
+        return 0;
+    }
+    let mut min_v = samples[0];
+    let mut max_v = samples[0];
+    for s in &samples[1..] {
+        for axis in 0..3 {
+            let v = s[axis];
+            if !v.is_finite() {
+                continue;
+            }
+            if !min_v[axis].is_finite() || v < min_v[axis] {
+                min_v[axis] = v;
+            }
+            if !max_v[axis].is_finite() || v > max_v[axis] {
+                max_v[axis] = v;
+            }
+        }
+    }
+    let sx = if max_v[0].is_finite() && min_v[0].is_finite() {
+        max_v[0] - min_v[0]
+    } else {
+        0.0
+    };
+    let sy = if max_v[1].is_finite() && min_v[1].is_finite() {
+        max_v[1] - min_v[1]
+    } else {
+        0.0
+    };
+    let sz = if max_v[2].is_finite() && min_v[2].is_finite() {
+        max_v[2] - min_v[2]
+    } else {
+        0.0
+    };
+    // Smallest span indicates the axis perpendicular to the rotation plane.
+    if sx <= sy && sx <= sz {
+        1 // YZ
+    } else if sy <= sx && sy <= sz {
+        2 // XZ
+    } else {
+        0 // XY
+    }
+}
+
 impl<I2C: embedded_hal::i2c::I2c, SPI, C: Clock> UniversalSensor<I2C, SPI, C> {
-    /// Build and initialize a [`Tmag5273Sensor`] from a portable [`SensorConfig`].
+    /// Build and initialize a [`Tmag5273Sensor`] from a portable [`SensorConfig`]
+    /// and canonical angle plane (`0=XY`, `1=YZ`, `2=XZ`).
     #[cfg(has_i2c_sensors)]
     pub fn build_tmag5273(
         i2c: I2C,
         addr: u8,
         variant: DeviceVariant,
         cfg: SensorConfig,
+        angle_plane: u8,
     ) -> Result<Self, tmag_rs::Error<I2C::Error>> {
         let range = if cfg.range == 0 {
             Range::Low
@@ -177,7 +242,7 @@ impl<I2C: embedded_hal::i2c::I2c, SPI, C: Clock> UniversalSensor<I2C, SPI, C> {
             .variant(variant)
             .operating_mode(OperatingMode::ContinuousMeasure)
             .channels(MagneticChannel::XYZ)
-            .angle_enabled(AngleEnable::XY)
+            .angle_enabled(angle_enable_from_plane(angle_plane))
             .xy_range(range)
             .z_range(range)
             .averaging(avg)
@@ -219,6 +284,21 @@ impl<I2C: embedded_hal::i2c::I2c, SPI, C: Clock> UniversalSensor<I2C, SPI, C> {
                 };
                 let cfg = *driver.config();
                 driver.reconfigure(cfg).is_ok()
+            }
+            _ => false,
+        }
+    }
+
+    /// Update the active TMAG5273 CORDIC angle plane (`0=XY`, `1=YZ`, `2=XZ`) at runtime.
+    /// Returns `true` if the device register was updated.
+    pub fn set_angle_plane(&mut self, plane: u8) -> bool {
+        match self {
+            #[cfg(has_i2c_sensors)]
+            Self::Tmag(s) => {
+                let Ok(mut driver) = s.driver.try_borrow_mut() else {
+                    return false;
+                };
+                driver.set_angle_enabled(angle_enable_from_plane(plane)).is_ok()
             }
             _ => false,
         }
@@ -297,9 +377,33 @@ impl<I2C: embedded_hal::i2c::I2c, SPI: embedded_hal::spi::SpiDevice, C: Clock>
             | SensorType::SensorlessHfi => Self::fallback(),
             #[cfg(has_i2c_sensors)]
             SensorType::Tmag5273 => match i2c {
-                Some(bus) => {
-                    let addr = if bus_addr == 0 { 0x35 } else { bus_addr };
-                    Self::build_tmag5273(bus, addr, DeviceVariant::B2, cfg)
+                Some(mut bus) => {
+                    let addr = if bus_addr == 0 {
+                        if slot == 0 {
+                            0x35
+                        } else {
+                            // Never alias unconfigured secondary slots onto 0x35.
+                            return Self::fallback();
+                        }
+                    } else {
+                        bus_addr
+                    };
+                    let mut dev_id = [0u8; 1];
+                    let is_v1 = bus
+                        .write_read(addr, &[tmag_rs::registers::DEVICE_ID], &mut dev_id)
+                        .is_ok()
+                        && (dev_id[0] & tmag_rs::registers::VER_MASK) == tmag_rs::registers::VER_V1;
+                    let variant = match (addr, is_v1) {
+                        (0x35, true) => DeviceVariant::A1,
+                        (0x35, false) => DeviceVariant::A2,
+                        (0x78, true) => DeviceVariant::C1,
+                        (0x78, false) => DeviceVariant::C2,
+                        (0x44, true) => DeviceVariant::D1,
+                        (0x44, false) => DeviceVariant::D2,
+                        (_, true) => DeviceVariant::B1,
+                        (_, false) => DeviceVariant::B2,
+                    };
+                    Self::build_tmag5273(bus, addr, variant, cfg, table.sensor_angle_plane(slot))
                         .unwrap_or_else(|_| Self::fallback())
                 }
                 None => Self::fallback(),
@@ -484,6 +588,427 @@ impl<I2C: embedded_hal::i2c::I2c, SPI: embedded_hal::spi::SpiDevice, C: Clock> S
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Async universal sensor (feature = "async")
+// ---------------------------------------------------------------------------
+
+/// Zero-sized SPI placeholder for [`UniversalSensorAsync`] on I2C-only boards.
+#[cfg(feature = "async")]
+pub struct NoSpiAsync;
+
+#[cfg(feature = "async")]
+impl embedded_hal::spi::ErrorType for NoSpiAsync {
+    type Error = NoBusError;
+}
+
+#[cfg(feature = "async")]
+impl embedded_hal_async::spi::SpiDevice<u8> for NoSpiAsync {
+    async fn transaction(
+        &mut self,
+        _operations: &mut [embedded_hal::spi::Operation<'_, u8>],
+    ) -> Result<(), Self::Error> {
+        Err(NoBusError)
+    }
+}
+
+/// Async-capable counterpart of [`UniversalSensor`] for DMA sensor buses.
+///
+/// Only the drivers with an async path are represented; other `SensorType`s
+/// fall back to the dummy sensor.
+#[cfg(feature = "async")]
+pub enum UniversalSensorAsync<I2C, SPI, C: Clock> {
+    /// TI TMAG5273 3D Hall-effect sensor (async I2C).
+    #[cfg(has_i2c_sensors)]
+    Tmag(tmag_rs::barefoc::Tmag5273SensorAsync<I2C>),
+    /// MagnTek MT6701 14-bit magnetic encoder (async SPI/SSI).
+    #[cfg(has_ssi_sensors)]
+    Mt6701(mt6xxx_rs::Mt6701SensorAsync<SPI>),
+    /// Fallback dummy sensor when no async-capable sensor is detected.
+    Fallback(DummySensor<C>),
+    /// Zero-sized phantom marker when I2C sensors are pruned out.
+    #[cfg(not(has_i2c_sensors))]
+    NoI2cFallback(core::marker::PhantomData<I2C>),
+    /// Zero-sized phantom marker when SPI/SSI sensors are pruned out.
+    #[cfg(not(has_ssi_sensors))]
+    NoSpiFallback(core::marker::PhantomData<SPI>),
+}
+
+#[cfg(feature = "async")]
+impl<I2C, SPI, C: Clock> UniversalSensorAsync<I2C, SPI, C> {
+    /// Construct a fallback dummy sensor.
+    pub const fn fallback() -> Self {
+        Self::Fallback(DummySensor::new())
+    }
+}
+
+#[cfg(feature = "async")]
+impl<I2C: embedded_hal_async::i2c::I2c, SPI: embedded_hal_async::spi::SpiDevice<u8>, C: Clock>
+    UniversalSensorAsync<I2C, SPI, C>
+{
+    /// Await the device configuration and construct one sensor for `slot`.
+    pub async fn build_from_control_table_async(
+        slot: usize,
+        table: &ControlTable,
+        i2c: Option<I2C>,
+        spi: Option<SPI>,
+    ) -> Self {
+        let sensor_type = table.sensor_type(slot);
+        let bus_addr = table.sensor_bus_addr(slot);
+        let cfg = table.sensor_config();
+        let angle_plane = table.sensor_angle_plane(slot);
+        match sensor_type {
+            #[cfg(has_i2c_sensors)]
+            SensorType::Tmag5273 => match i2c {
+                Some(bus) => {
+                    let addr = if bus_addr == 0 { 0x35 } else { bus_addr };
+                    Self::build_tmag5273_async(bus, addr, DeviceVariant::B2, cfg, angle_plane)
+                        .await
+                        .unwrap_or_else(|_| Self::fallback())
+                }
+                None => Self::fallback(),
+            },
+            #[cfg(has_ssi_sensors)]
+            SensorType::Mt6701 => match spi {
+                Some(dev) => Self::Mt6701(mt6xxx_rs::Mt6701SensorAsync::new(
+                    mt6xxx_rs::Mt6701Async::new(dev),
+                )),
+                None => Self::fallback(),
+            },
+            _ => {
+                let _ = (bus_addr, cfg, angle_plane, i2c, spi);
+                Self::fallback()
+            }
+        }
+    }
+
+    /// Build and configure a TMAG5273 over the async bus (awaits the writes).
+    #[cfg(has_i2c_sensors)]
+    pub async fn build_tmag5273_async(
+        i2c: I2C,
+        addr: u8,
+        variant: DeviceVariant,
+        cfg: SensorConfig,
+        angle_plane: u8,
+    ) -> Result<Self, tmag_rs::Error<I2C::Error>> {
+        let range = if cfg.range == 0 {
+            Range::Low
+        } else {
+            Range::High
+        };
+        let avg = ConversionAverage::try_from(cfg.averaging).unwrap_or(ConversionAverage::Avg1x);
+        let power_noise = if cfg.power_mode == 1 {
+            PowerNoiseMode::LowPower
+        } else {
+            PowerNoiseMode::LowNoise
+        };
+        let tempco =
+            MagneticTempCoefficient::try_from(cfg.tempco).unwrap_or(MagneticTempCoefficient::None);
+        let read_mode = I2cReadMode::try_from(cfg.read_mode).unwrap_or(I2cReadMode::Standard);
+        let gain_channel = GainChannel::try_from(cfg.gain_channel).unwrap_or(GainChannel::None);
+
+        let dev = Tmag5273::builder(i2c, addr)
+            .variant(variant)
+            .operating_mode(OperatingMode::ContinuousMeasure)
+            .channels(MagneticChannel::XYZ)
+            .angle_enabled(angle_enable_from_plane(angle_plane))
+            .xy_range(range)
+            .z_range(range)
+            .averaging(avg)
+            .power_noise(power_noise)
+            .glitch_filter(cfg.glitch_filter)
+            .crc_enabled(cfg.crc_enabled)
+            .mag_tempco(tempco)
+            .read_mode(read_mode)
+            .gain_channel(gain_channel)
+            .mag_gain_config(cfg.gain)
+            .mag_offset_1(cfg.offset_1)
+            .mag_offset_2(cfg.offset_2)
+            .build_async()
+            .await?;
+        Ok(Self::Tmag(tmag_rs::barefoc::Tmag5273SensorAsync::new(dev)))
+    }
+
+    /// Update the active TMAG5273 CORDIC angle plane (`0=XY`, `1=YZ`, `2=XZ`) asynchronously.
+    pub async fn set_angle_plane_async(&mut self, plane: u8) -> bool {
+        match self {
+            #[cfg(has_i2c_sensors)]
+            Self::Tmag(s) => s
+                .driver_mut()
+                .set_angle_enabled_async(angle_enable_from_plane(plane))
+                .await
+                .is_ok(),
+            _ => {
+                let _ = plane;
+                false
+            }
+        }
+    }
+
+    /// Consecutive read errors (0 for sensors without a debounce counter).
+    pub fn consecutive_errors(&self) -> u8 {
+        match self {
+            #[cfg(has_i2c_sensors)]
+            Self::Tmag(s) => s.consecutive_errors(),
+            _ => 0,
+        }
+    }
+
+    /// Recover a wedged sensor. Async configuration writes cannot run from
+    /// this sync method, so prefer [`Self::recover_async`] from async tasks.
+    pub fn recover(&self) -> bool {
+        false
+    }
+
+    /// Reconfigure a brownout-reset TMAG5273 asynchronously.
+    pub async fn recover_async(&mut self, cfg: SensorConfig, angle_plane: u8) -> bool {
+        match self {
+            #[cfg(has_i2c_sensors)]
+            Self::Tmag(s) => {
+                let range = if cfg.range == 0 {
+                    Range::Low
+                } else {
+                    Range::High
+                };
+                let averaging =
+                    ConversionAverage::try_from(cfg.averaging).unwrap_or(ConversionAverage::Avg1x);
+                let power_noise = if cfg.power_mode == 1 {
+                    PowerNoiseMode::LowPower
+                } else {
+                    PowerNoiseMode::LowNoise
+                };
+                let tempco = MagneticTempCoefficient::try_from(cfg.tempco)
+                    .unwrap_or(MagneticTempCoefficient::None);
+                let read_mode =
+                    I2cReadMode::try_from(cfg.read_mode).unwrap_or(I2cReadMode::Standard);
+                let gain_channel =
+                    GainChannel::try_from(cfg.gain_channel).unwrap_or(GainChannel::None);
+
+                let mut new_cfg = *s.driver().config();
+                new_cfg.operating_mode = OperatingMode::ContinuousMeasure;
+                new_cfg.channels = MagneticChannel::XYZ;
+                new_cfg.angle_enabled = angle_enable_from_plane(angle_plane);
+                new_cfg.xy_range = range;
+                new_cfg.z_range = range;
+                new_cfg.averaging = averaging;
+                new_cfg.power_noise = power_noise;
+                new_cfg.glitch_filter = cfg.glitch_filter;
+                new_cfg.crc_enabled = cfg.crc_enabled;
+                new_cfg.mag_tempco = tempco;
+                new_cfg.read_mode = read_mode;
+                new_cfg.gain_channel = gain_channel;
+                new_cfg.mag_gain_config = cfg.gain;
+                new_cfg.mag_offset_1 = cfg.offset_1;
+                new_cfg.mag_offset_2 = cfg.offset_2;
+
+                s.driver_mut().reconfigure_async(new_cfg).await.is_ok()
+            }
+            _ => {
+                let _ = (cfg, angle_plane);
+                false
+            }
+        }
+    }
+
+    /// Cached 3D magnetic flux `(x, y, z, ||B||)` for a TMAG5273 slot.
+    pub fn read_magnetic_xyz(&self) -> Option<[f32; 4]> {
+        match self {
+            #[cfg(has_i2c_sensors)]
+            Self::Tmag(s) => {
+                let mag = s.last_magnetic();
+                Some([mag.x, mag.y, mag.z, mag.magnitude()])
+            }
+            _ => None,
+        }
+    }
+}
+
+#[cfg(feature = "async")]
+impl<I2C: embedded_hal_async::i2c::I2c, SPI: embedded_hal_async::spi::SpiDevice<u8>, C: Clock>
+    Sensor<C> for UniversalSensorAsync<I2C, SPI, C>
+{
+    fn base(&self) -> &SensorBase {
+        match self {
+            #[cfg(has_i2c_sensors)]
+            Self::Tmag(s) => <tmag_rs::barefoc::Tmag5273SensorAsync<I2C> as Sensor<C>>::base(s),
+            #[cfg(has_ssi_sensors)]
+            Self::Mt6701(s) => <mt6xxx_rs::Mt6701SensorAsync<SPI> as Sensor<C>>::base(s),
+            Self::Fallback(s) => <DummySensor<C> as Sensor<C>>::base(s),
+            #[cfg(not(has_i2c_sensors))]
+            Self::NoI2cFallback(..) => unreachable!(),
+            #[cfg(not(has_ssi_sensors))]
+            Self::NoSpiFallback(..) => unreachable!(),
+        }
+    }
+
+    fn base_mut(&mut self) -> &mut SensorBase {
+        match self {
+            #[cfg(has_i2c_sensors)]
+            Self::Tmag(s) => <tmag_rs::barefoc::Tmag5273SensorAsync<I2C> as Sensor<C>>::base_mut(s),
+            #[cfg(has_ssi_sensors)]
+            Self::Mt6701(s) => <mt6xxx_rs::Mt6701SensorAsync<SPI> as Sensor<C>>::base_mut(s),
+            Self::Fallback(s) => <DummySensor<C> as Sensor<C>>::base_mut(s),
+            #[cfg(not(has_i2c_sensors))]
+            Self::NoI2cFallback(..) => unreachable!(),
+            #[cfg(not(has_ssi_sensors))]
+            Self::NoSpiFallback(..) => unreachable!(),
+        }
+    }
+
+    fn get_sensor_angle(&self) -> f32 {
+        match self {
+            #[cfg(has_i2c_sensors)]
+            Self::Tmag(s) => {
+                <tmag_rs::barefoc::Tmag5273SensorAsync<I2C> as Sensor<C>>::get_sensor_angle(s)
+            }
+            #[cfg(has_ssi_sensors)]
+            Self::Mt6701(s) => {
+                <mt6xxx_rs::Mt6701SensorAsync<SPI> as Sensor<C>>::get_sensor_angle(s)
+            }
+            Self::Fallback(s) => <DummySensor<C> as Sensor<C>>::get_sensor_angle(s),
+            #[cfg(not(has_i2c_sensors))]
+            Self::NoI2cFallback(..) => 0.0,
+            #[cfg(not(has_ssi_sensors))]
+            Self::NoSpiFallback(..) => 0.0,
+        }
+    }
+
+    fn status(&self) -> SensorStatus {
+        match self {
+            #[cfg(has_i2c_sensors)]
+            Self::Tmag(s) => <tmag_rs::barefoc::Tmag5273SensorAsync<I2C> as Sensor<C>>::status(s),
+            #[cfg(has_ssi_sensors)]
+            Self::Mt6701(s) => <mt6xxx_rs::Mt6701SensorAsync<SPI> as Sensor<C>>::status(s),
+            Self::Fallback(s) => <DummySensor<C> as Sensor<C>>::status(s),
+            #[cfg(not(has_i2c_sensors))]
+            Self::NoI2cFallback(..) => SensorStatus::Ok,
+            #[cfg(not(has_ssi_sensors))]
+            Self::NoSpiFallback(..) => SensorStatus::Ok,
+        }
+    }
+}
+
+#[cfg(feature = "async")]
+impl<I2C: embedded_hal_async::i2c::I2c, SPI: embedded_hal_async::spi::SpiDevice<u8>, C: Clock>
+    barefoc_core::traits::sensor::SensorAsync<C> for UniversalSensorAsync<I2C, SPI, C>
+{
+    async fn update_async(
+        &mut self,
+        clock: &C,
+    ) -> Result<(), barefoc_core::traits::sensor::SensorError> {
+        match self {
+            #[cfg(has_i2c_sensors)]
+            Self::Tmag(s) => {
+                <tmag_rs::barefoc::Tmag5273SensorAsync<I2C> as barefoc_core::traits::sensor::SensorAsync<C>>::update_async(s, clock)
+                    .await
+            }
+            #[cfg(has_ssi_sensors)]
+            Self::Mt6701(s) => {
+                <mt6xxx_rs::Mt6701SensorAsync<SPI> as barefoc_core::traits::sensor::SensorAsync<C>>::update_async(s, clock).await
+            }
+            Self::Fallback(_) => Ok(()),
+            #[cfg(not(has_i2c_sensors))]
+            Self::NoI2cFallback(..) => Ok(()),
+            #[cfg(not(has_ssi_sensors))]
+            Self::NoSpiFallback(..) => Ok(()),
+        }
+    }
+
+    fn cached_angle(&self) -> f32 {
+        match self {
+            #[cfg(has_i2c_sensors)]
+            Self::Tmag(s) => {
+                <tmag_rs::barefoc::Tmag5273SensorAsync<I2C> as barefoc_core::traits::sensor::SensorAsync<C>>::cached_angle(s)
+            }
+            #[cfg(has_ssi_sensors)]
+            Self::Mt6701(s) => {
+                <mt6xxx_rs::Mt6701SensorAsync<SPI> as barefoc_core::traits::sensor::SensorAsync<C>>::cached_angle(s)
+            }
+            Self::Fallback(s) => <DummySensor<C> as Sensor<C>>::get_sensor_angle(s),
+            #[cfg(not(has_i2c_sensors))]
+            Self::NoI2cFallback(..) => 0.0,
+            #[cfg(not(has_ssi_sensors))]
+            Self::NoSpiFallback(..) => 0.0,
+        }
+    }
+}
+
+#[cfg(feature = "async")]
+impl<I2C: embedded_hal_async::i2c::I2c, SPI: embedded_hal_async::spi::SpiDevice<u8>, C: Clock>
+    SensorRuntimeConfig for UniversalSensorAsync<I2C, SPI, C>
+{
+    fn sensor_config(&self) -> SensorConfig {
+        match self {
+            #[cfg(has_i2c_sensors)]
+            Self::Tmag(s) => {
+                let cfg = s.driver().config();
+                SensorConfig {
+                    range: cfg.xy_range as u8,
+                    averaging: cfg.averaging as u8,
+                    power_mode: match cfg.power_noise {
+                        PowerNoiseMode::LowNoise => 0,
+                        PowerNoiseMode::LowPower => 1,
+                    },
+                    crc_enabled: cfg.crc_enabled,
+                    glitch_filter: cfg.glitch_filter,
+                    tempco: cfg.mag_tempco as u8,
+                    read_mode: cfg.read_mode as u8,
+                    gain_channel: cfg.gain_channel as u8,
+                    gain: cfg.mag_gain_config,
+                    offset_1: cfg.mag_offset_1,
+                    offset_2: cfg.mag_offset_2,
+                }
+            }
+            _ => SensorConfig::default(),
+        }
+    }
+
+    fn apply_sensor_config(&mut self, _cfg: SensorConfig) -> Result<(), SensorConfigError> {
+        Err(SensorConfigError::Unsupported)
+    }
+}
+
+/// Probe a single 7-bit I2C address for supported magnetic encoders and return
+/// `Some((sensor_type_id, health_flags))`.
+///
+/// For `TMAG5273`, performs two consecutive reads of `X/Y/Z + CONV_STATUS`
+/// (`0x12..=0x18`) so sensors that pass `MANUF_ID` once but NACK or output
+/// all-zero data (standby / brownout) are flagged with
+/// `SCAN_FLAG_UNRESPONSIVE` / `SCAN_FLAG_ZERO_FIELD`.
+#[cfg(has_i2c_sensors)]
+pub fn probe_i2c_sensor_with_health<I2C: embedded_hal::i2c::I2c>(
+    i2c: &mut I2C,
+    addr: u8,
+) -> Option<(u8, u8)> {
+    if tmag_rs::probe_device(i2c, addr).is_ok() {
+        let mut buf1 = [0u8; 7];
+        let mut buf2 = [0u8; 7];
+        let ok1 = i2c
+            .write_read(addr, &[tmag_rs::registers::X_MSB_RESULT], &mut buf1)
+            .is_ok();
+        let ok2 = ok1
+            && i2c
+                .write_read(addr, &[tmag_rs::registers::X_MSB_RESULT], &mut buf2)
+                .is_ok();
+        let health = if !ok2 {
+            barefoc_core::SCAN_FLAG_UNRESPONSIVE
+        } else if buf1[..6].iter().all(|&b| b == 0) && buf2[..6].iter().all(|&b| b == 0) {
+            barefoc_core::SCAN_FLAG_ZERO_FIELD
+        } else {
+            barefoc_core::SCAN_FLAG_LIVE
+        };
+        Some((barefoc_core::control_table::SENSOR_TYPE_TMAG5273, health))
+    } else if crate::encoders::i2c::as5600::probe_device(i2c, addr).is_ok() {
+        Some((
+            barefoc_core::control_table::SENSOR_TYPE_AS5600,
+            barefoc_core::SCAN_FLAG_LIVE,
+        ))
+    } else if i2c.read(addr, &mut [0u8; 1]).is_ok() {
+        Some((0xFF, barefoc_core::SCAN_FLAG_LIVE))
+    } else {
+        None
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -566,5 +1091,50 @@ mod tests {
             0, &table, None, None,
         );
         assert!(matches!(sensor, UniversalSensor::Fallback(_)));
+    }
+
+    #[cfg(has_i2c_sensors)]
+    #[test]
+    fn secondary_tmag_slot_with_zero_addr_does_not_alias_0x35() {
+        let mut table = ControlTable::new();
+        assert!(table.set_sensor_type(1, SensorType::Tmag5273));
+        table.set_sensor_bus_addr(1, 0);
+        let i2c = I2cMock::new(&[]);
+        let mut handle = i2c.clone();
+        let sensor = UniversalSensor::<I2cMock, SpiMock<u8>, TestClock>::build_from_control_table(
+            1,
+            &table,
+            Some(i2c),
+            None,
+        );
+        assert!(matches!(sensor, UniversalSensor::Fallback(_)));
+        handle.done();
+    }
+
+    #[test]
+    fn detect_dominant_plane_handles_xy_yz_xz_and_edge_cases() {
+        assert_eq!(detect_dominant_plane(&[]), 0);
+        assert_eq!(detect_dominant_plane(&[[10.0, 20.0, 30.0]]), 0);
+
+        // XY sweep (small Z span)
+        let xy = [[30.0, 0.0, 5.0], [0.0, 30.0, 5.5], [-30.0, 0.0, 4.8]];
+        assert_eq!(detect_dominant_plane(&xy), 0);
+
+        // YZ sweep (small X span) — modeled on Waist_Rot (S2 @ 0x78)
+        let yz = [[2.0, -35.0, 10.0], [2.5, 10.0, -40.0], [1.8, 38.0, 25.0]];
+        assert_eq!(detect_dominant_plane(&yz), 1);
+
+        // XZ sweep (small Y span) — modeled on Thigh_1 (S0 @ 0x22) & Thigh_2 (S1 @ 0x35)
+        let xz = [[-32.0, 3.0, -15.0], [5.0, 3.4, 42.0], [36.0, 2.9, -20.0]];
+        assert_eq!(detect_dominant_plane(&xz), 2);
+    }
+
+    #[cfg(has_i2c_sensors)]
+    #[test]
+    fn angle_enable_from_plane_maps_correctly() {
+        assert_eq!(angle_enable_from_plane(0), AngleEnable::XY);
+        assert_eq!(angle_enable_from_plane(1), AngleEnable::YZ);
+        assert_eq!(angle_enable_from_plane(2), AngleEnable::XZ);
+        assert_eq!(angle_enable_from_plane(0xFF), AngleEnable::XY);
     }
 }

@@ -11,6 +11,7 @@ description = "Pure-Rust, no_std port of the Arduino SimpleFOC-drivers library (
 barefoc-core = { path = "../../barefoc-core", default-features = false }
 libm = { workspace = true }
 embedded-hal = { workspace = true }
+embedded-hal-async = { workspace = true, optional = true }
 embedded-io = { workspace = true }
 nb = { workspace = true }
 barefoc-commander = { path = "../../barefoc-comms/barefoc-commander", default-features = false, optional = true }
@@ -46,6 +47,8 @@ tmag = ["dep:tmag-rs", "tmag-rs/barefoc"]
 temperature = []
 # Runner-agnostic sensor dispatch (UniversalSensor, no-bus stubs, factory).
 universal-sensor = ["encoders", "tmag"]
+# Async counterpart of UniversalSensor (`UniversalSensorAsync`, `NoSpiAsync`).
+async = ["dep:embedded-hal-async", "tmag-rs?/async", "mt6xxx-rs?/async"]
 # Per-encoder / per-driver feature flags are added as each module is ported.
 # See `PORTING_STATUS.md` Extended Drivers table.
 
