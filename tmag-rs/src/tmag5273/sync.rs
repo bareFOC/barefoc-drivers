@@ -362,6 +362,18 @@ impl<I2C: I2c> Tmag5273<I2C> {
         Ok(())
     }
 
+    /// Update the internal CORDIC angle plane (`ANGLE_EN` in `SENSOR_CONFIG_2`) without rewriting other registers.
+    pub fn set_angle_enabled(&mut self, angle: AngleEnable) -> Result<(), Error<I2C::Error>> {
+        let mut sc2 = 0u8;
+        sc2 = insert(sc2, MAG_GAIN_CH_MASK, MAG_GAIN_CH_SHIFT, self.config.gain_channel as u8);
+        sc2 = insert(sc2, ANGLE_EN_MASK, ANGLE_EN_SHIFT, angle as u8);
+        sc2 = insert(sc2, X_Y_RANGE_MASK, X_Y_RANGE_SHIFT, self.config.xy_range as u8);
+        sc2 = insert(sc2, Z_RANGE_MASK, Z_RANGE_SHIFT, self.config.z_range as u8);
+        self.write_register(SENSOR_CONFIG_2, sc2)?;
+        self.config.angle_enabled = angle;
+        Ok(())
+    }
+
     /// Reconfigure all device configuration registers in-place without dropping the I2C peripheral.
     pub fn reconfigure(&mut self, cfg: Config) -> Result<(), Error<I2C::Error>> {
         // DEVICE_CONFIG_1

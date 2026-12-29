@@ -487,6 +487,19 @@ mod tests {
             Err(RegisterError::InvalidPayload)
         );
     }
+
+    #[cfg(feature = "kinematics")]
+    #[test]
+    fn test_write_servo_register_enable_all() {
+        let mut s = barefoc_core::kinematics::SharedServoState::new_with_defaults(
+            barefoc_core::kinematics::SharedServoDefaults::default(),
+        );
+        assert!(!s.enabled);
+        assert!(write_servo_register(&mut s, RegisterId::EnableAll, RegisterValue::U8(1)).is_ok());
+        assert!(s.enabled);
+        assert!(write_servo_register(&mut s, RegisterId::EnableAll, RegisterValue::U8(0)).is_ok());
+        assert!(!s.enabled);
+    }
 }
 
 /// Trait exposing register-level read/write for any SimpleFOC object.
@@ -670,6 +683,7 @@ pub fn read_servo_register(
         RegisterId::VelocityLimit => Ok(RegisterValue::Float(s.velocity_limit)),
         RegisterId::MinPositionLimit => Ok(RegisterValue::Float(s.min_position_limit)),
         RegisterId::MaxPositionLimit => Ok(RegisterValue::Float(s.max_position_limit)),
+        RegisterId::ZeroOffset => Ok(RegisterValue::Float(s.zero_offset)),
         RegisterId::StallTimeoutMs => Ok(RegisterValue::U32(s.stall_timeout_ms)),
         RegisterId::HardwareErrorStatus => Ok(RegisterValue::U16(s.hardware_error_status)),
         RegisterId::PresentBusVoltage => Ok(RegisterValue::Float(s.bus_voltage)),
@@ -686,6 +700,7 @@ pub fn read_servo_register(
         RegisterId::SensorGain => Ok(RegisterValue::U8(s.sensor_gain)),
         RegisterId::SensorOffset1 => Ok(RegisterValue::U8(s.sensor_offset_1 as u8)),
         RegisterId::SensorOffset2 => Ok(RegisterValue::U8(s.sensor_offset_2 as u8)),
+        RegisterId::SensorDirection => Ok(RegisterValue::U8(s.sensor_direction as u8)),
         _ => Err(RegisterError::InvalidPayload),
     }
 }
@@ -699,6 +714,7 @@ pub fn write_servo_register(
 ) -> Result<(), RegisterError> {
     match (id, value) {
         (RegisterId::Target, RegisterValue::Float(v)) => s.target = v,
+        (RegisterId::EnableAll, RegisterValue::U8(v)) => s.enabled = v > 0,
         (RegisterId::Enable, RegisterValue::U8(v)) => s.enabled = v > 0,
         (RegisterId::ControlMode, RegisterValue::U8(v)) => s.controller_mode = v,
         (RegisterId::AngPidP, RegisterValue::Float(v)) => s.p_angle = v,
@@ -710,6 +726,11 @@ pub fn write_servo_register(
         (RegisterId::VelocityLimit, RegisterValue::Float(v)) => s.velocity_limit = v,
         (RegisterId::MinPositionLimit, RegisterValue::Float(v)) => s.min_position_limit = v,
         (RegisterId::MaxPositionLimit, RegisterValue::Float(v)) => s.max_position_limit = v,
+        (RegisterId::ZeroOffset, RegisterValue::Float(v)) => {
+            if v.is_finite() {
+                s.zero_offset = v;
+            }
+        }
         (RegisterId::StallTimeoutMs, RegisterValue::U32(v)) => s.stall_timeout_ms = v,
         (RegisterId::CalibCommand, RegisterValue::U8(v)) => s.calib_cmd = v,
         (RegisterId::SensorBusFreqHz, RegisterValue::U32(v)) => s.sensor_bus_freq_hz = v,
@@ -722,6 +743,11 @@ pub fn write_servo_register(
         (RegisterId::SensorGain, RegisterValue::U8(v)) => s.sensor_gain = v,
         (RegisterId::SensorOffset1, RegisterValue::U8(v)) => s.sensor_offset_1 = v as i8,
         (RegisterId::SensorOffset2, RegisterValue::U8(v)) => s.sensor_offset_2 = v as i8,
+        (RegisterId::SensorDirection, RegisterValue::U8(v)) => match v as i8 {
+            1 => s.sensor_direction = 1,
+            -1 => s.sensor_direction = -1,
+            _ => return Err(RegisterError::InvalidPayload),
+        },
         _ => return Err(RegisterError::InvalidPayload),
     }
     Ok(())
@@ -955,4 +981,59 @@ pub fn write_runner_register<const N: usize, const S: usize, const LUT: usize>(
         _ => return Err(RegisterError::InvalidPayload),
     }
     Ok(())
+}
+
+#[cfg(all(test, feature = "kinematics"))]
+mod servo_direction_tests {
+    use super::*;
+    use barefoc_core::kinematics::{SharedServoDefaults, SharedServoState};
+
+    #[test]
+    fn sensor_direction_rw_and_validation() {
+        let mut s = SharedServoState::new_with_defaults(SharedServoDefaults::default());
+        assert_eq!(
+            read_servo_register(&s, RegisterId::SensorDirection).unwrap(),
+            RegisterValue::U8((-1i8) as u8)
+        );
+
+        write_servo_register(&mut s, RegisterId::SensorDirection, RegisterValue::U8(1)).unwrap();
+        assert_eq!(s.sensor_direction, 1);
+        assert_eq!(
+            read_servo_register(&s, RegisterId::SensorDirection).unwrap(),
+            RegisterValue::U8(1)
+        );
+
+        write_servo_register(&mut s, RegisterId::SensorDirection, RegisterValue::U8(0xFF)).unwrap();
+        assert_eq!(s.sensor_direction, -1);
+        assert_eq!(
+            read_servo_register(&s, RegisterId::SensorDirection).unwrap(),
+            RegisterValue::U8(0xFF)
+        );
+
+        assert!(write_servo_register(&mut s, RegisterId::SensorDirection, RegisterValue::U8(0)).is_err());
+        assert!(write_servo_register(&mut s, RegisterId::SensorDirection, RegisterValue::U8(2)).is_err());
+        assert_eq!(s.sensor_direction, -1);
+
+        let mut dst = SharedServoState::new_with_defaults(SharedServoDefaults::default());
+        s.sensor_direction = 1;
+        dst.copy_rw_from(&s);
+        assert_eq!(dst.sensor_direction, 1);
+    }
+
+    #[test]
+    fn zero_offset_rw_and_finite_guard() {
+        let mut s = SharedServoState::new_with_defaults(SharedServoDefaults::default());
+        assert_eq!(
+            read_servo_register(&s, RegisterId::ZeroOffset).unwrap(),
+            RegisterValue::Float(0.0)
+        );
+        write_servo_register(&mut s, RegisterId::ZeroOffset, RegisterValue::Float(1.25)).unwrap();
+        assert_eq!(s.zero_offset, 1.25);
+        assert_eq!(
+            read_servo_register(&s, RegisterId::ZeroOffset).unwrap(),
+            RegisterValue::Float(1.25)
+        );
+        write_servo_register(&mut s, RegisterId::ZeroOffset, RegisterValue::Float(f32::NAN)).unwrap();
+        assert_eq!(s.zero_offset, 1.25);
+    }
 }

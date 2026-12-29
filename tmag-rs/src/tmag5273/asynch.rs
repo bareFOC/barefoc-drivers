@@ -367,4 +367,19 @@ impl<I2C: I2c> Tmag5273<I2C> {
         self.variant = cfg.variant;
         Ok(())
     }
+
+    /// Update the internal CORDIC angle plane (`ANGLE_EN` in `SENSOR_CONFIG_2`) asynchronously.
+    pub async fn set_angle_enabled_async(
+        &mut self,
+        angle: AngleEnable,
+    ) -> Result<(), Error<I2C::Error>> {
+        let mut sc2 = 0u8;
+        sc2 = insert(sc2, MAG_GAIN_CH_MASK, MAG_GAIN_CH_SHIFT, self.config.gain_channel as u8);
+        sc2 = insert(sc2, ANGLE_EN_MASK, ANGLE_EN_SHIFT, angle as u8);
+        sc2 = insert(sc2, X_Y_RANGE_MASK, X_Y_RANGE_SHIFT, self.config.xy_range as u8);
+        sc2 = insert(sc2, Z_RANGE_MASK, Z_RANGE_SHIFT, self.config.z_range as u8);
+        self.write_register_async(SENSOR_CONFIG_2, sc2).await?;
+        self.config.angle_enabled = angle;
+        Ok(())
+    }
 }
