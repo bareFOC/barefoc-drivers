@@ -1,0 +1,22 @@
+[package]
+name = "stk8328-rs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Standalone #![no_std] Sensortek STK8328 3-axis accelerometer driver over I2C and SPI via barefoc-core RegBus/AuxSensor."
+
+[dependencies]
+embedded-hal = { workspace = true }
+barefoc-core = { path = "../../barefoc-core", default-features = false }
+
+[dev-dependencies]
+embedded-hal-mock = "0.10"
+
+[features]
+default = ["std"]
+std = ["barefoc-core/std"]
+
+[lints]
+workspace = true

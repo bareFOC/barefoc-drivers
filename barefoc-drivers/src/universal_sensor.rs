@@ -972,9 +972,13 @@ impl<I2C: embedded_hal_async::i2c::I2c, SPI: embedded_hal_async::spi::SpiDevice<
 /// `Some((sensor_type_id, health_flags))`.
 ///
 /// For `TMAG5273`, performs two consecutive reads of `X/Y/Z + CONV_STATUS`
-/// (`0x12..=0x18`) so sensors that pass `MANUF_ID` once but NACK or output
-/// all-zero data (standby / brownout) are flagged with
-/// `SCAN_FLAG_UNRESPONSIVE` / `SCAN_FLAG_ZERO_FIELD`.
+/// (`0x12..=0x18`):
+/// - If either follow-up read NACKs / fails, returns `None` so unresponsive
+///   chips are excluded from `scan_count` and the scan list instead of showing
+///   a false positive from a one-shot `MANUF_ID` probe.
+/// - If both reads succeed and all 6 `[X, Y, Z]` bytes are `0x00` (standby /
+///   brownout), returns `Some((SENSOR_TYPE_TMAG5273, SCAN_FLAG_ZERO_FIELD))`.
+/// - Otherwise returns `Some((SENSOR_TYPE_TMAG5273, SCAN_FLAG_LIVE))`.
 #[cfg(has_i2c_sensors)]
 pub fn probe_i2c_sensor_with_health<I2C: embedded_hal::i2c::I2c>(
     i2c: &mut I2C,
@@ -990,9 +994,12 @@ pub fn probe_i2c_sensor_with_health<I2C: embedded_hal::i2c::I2c>(
             && i2c
                 .write_read(addr, &[tmag_rs::registers::X_MSB_RESULT], &mut buf2)
                 .is_ok();
-        let health = if !ok2 {
-            barefoc_core::SCAN_FLAG_UNRESPONSIVE
-        } else if buf1[..6].iter().all(|&b| b == 0) && buf2[..6].iter().all(|&b| b == 0) {
+        if !ok2 {
+            // Do not report a NACKing sensor as detected (and do not fall
+            // through to generic 1-byte ACK probing).
+            return None;
+        }
+        let health = if buf1[..6].iter().all(|&b| b == 0) && buf2[..6].iter().all(|&b| b == 0) {
             barefoc_core::SCAN_FLAG_ZERO_FIELD
         } else {
             barefoc_core::SCAN_FLAG_LIVE

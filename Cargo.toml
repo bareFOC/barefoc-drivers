@@ -3,7 +3,9 @@ resolver = "2"
 members = [
     "barefoc-drivers",
     "drv83xx-rs",
+    "lsm6dsv-rs",
     "mt6xxx-rs",
+    "stk8328-rs",
     "tmag-rs",
 ]
 
