@@ -284,6 +284,20 @@ impl<I2C: I2c> Tmag5273<I2C> {
         Ok(())
     }
 
+    /// Update both X/Y and Z axis magnetic measurement ranges in `SENSOR_CONFIG_2` (0x03)
+    /// without rewriting other registers.
+    pub fn set_ranges(&mut self, xy: Range, z: Range) -> Result<(), Error<I2C::Error>> {
+        let mut sc2 = 0u8;
+        sc2 = insert(sc2, MAG_GAIN_CH_MASK, MAG_GAIN_CH_SHIFT, self.config.gain_channel as u8);
+        sc2 = insert(sc2, ANGLE_EN_MASK, ANGLE_EN_SHIFT, self.config.angle_enabled as u8);
+        sc2 = insert(sc2, X_Y_RANGE_MASK, X_Y_RANGE_SHIFT, xy as u8);
+        sc2 = insert(sc2, Z_RANGE_MASK, Z_RANGE_SHIFT, z as u8);
+        self.write_register(SENSOR_CONFIG_2, sc2)?;
+        self.config.xy_range = xy;
+        self.config.z_range = z;
+        Ok(())
+    }
+
     /// Update conversion averaging filter in `DEVICE_CONFIG_1` (0x00).
     pub fn set_averaging(&mut self, avg: ConversionAverage) -> Result<(), Error<I2C::Error>> {
         let current = self.read_register(DEVICE_CONFIG_1)?;

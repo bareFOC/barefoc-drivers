@@ -48,6 +48,13 @@ impl<I2C> Tmag5273Sensor<I2C> {
         self.consecutive_errors.get()
     }
 
+    /// Clear consecutive read errors and restore [`SensorStatus::Ok`] after a
+    /// successful bus/sensor recovery.
+    pub fn reset_error_state(&self) {
+        self.consecutive_errors.set(0);
+        self.last_status.set(SensorStatus::Ok);
+    }
+
     /// Return the most recently cached 3D magnetic field vector (mT).
     pub fn last_magnetic(&self) -> MagneticField3D {
         self.last_mag.get()

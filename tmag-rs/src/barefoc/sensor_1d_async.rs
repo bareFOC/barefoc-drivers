@@ -52,6 +52,13 @@ impl<I2C> Tmag5273SensorAsync<I2C> {
         self.consecutive_errors
     }
 
+    /// Clear consecutive read errors and restore [`SensorStatus::Ok`] after a
+    /// successful bus/sensor recovery.
+    pub fn reset_error_state(&mut self) {
+        self.consecutive_errors = 0;
+        self.last_status = SensorStatus::Ok;
+    }
+
     /// Return the most recently cached 3D magnetic field vector (mT).
     pub fn last_magnetic(&self) -> MagneticField3D {
         self.last_mag
@@ -292,5 +299,30 @@ mod tests {
         assert_eq!(sensor.consecutive_errors(), 0);
         assert_eq!(Sensor::<NullClock>::status(&sensor), SensorStatus::Ok);
         assert_eq!(Sensor::<NullClock>::get_sensor_angle(&sensor), angle);
+    }
+
+    #[test]
+    fn async_tmag_reset_error_state_clears_errors_and_status() {
+        let i2c = MockI2c {
+            response: [0x16, 0x80], // out-of-range (>= 360 deg)
+        };
+        let mut dev = Tmag5273::new_uninit(i2c, 0x35);
+        dev.config.angle_enabled = AngleEnable::XY;
+        dev.read_mode = I2cReadMode::Standard;
+        let mut sensor = Tmag5273SensorAsync::new(dev);
+        let clock = NullClock;
+
+        for _ in 0..SENSOR_ERR_DEBOUNCE {
+            let _ = block_on(sensor.poll(&clock));
+        }
+        assert!(sensor.consecutive_errors() >= SENSOR_ERR_DEBOUNCE);
+        assert_eq!(
+            Sensor::<NullClock>::status(&sensor),
+            SensorStatus::MagFieldFault
+        );
+
+        sensor.reset_error_state();
+        assert_eq!(sensor.consecutive_errors(), 0);
+        assert_eq!(Sensor::<NullClock>::status(&sensor), SensorStatus::Ok);
     }
 }
